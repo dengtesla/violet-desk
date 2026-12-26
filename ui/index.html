@@ -18,7 +18,7 @@
 </defs></svg>
 <main id="window">
 <header id="bar">
- <div id="portrait"><img src="../assets/characters/victorica.svg" class="actor"></div>
+ <div id="portrait"><img src="../assets/originals/library-avatar.png" class="actor"></div>
  <div class="identity"><h1 id="character">维多利加</h1><div class="status"><i id="dot"></i><span id="status">正在连接飞书</span></div></div>
  <button class="icon" id="wardrobe" title="切换角色和皮肤" aria-label="切换角色和皮肤"><svg><use href="#shirt"/></svg></button>
  <button class="icon" id="settings" title="会话与偏好" aria-label="会话与偏好"><svg><use href="#gear"/></svg></button>
@@ -43,9 +43,9 @@
         <path d="M54 101q0 12 10 13-10 1-10 13-1-12-10-13 9-1 10-13M233 41q0 10 10 11-10 1-10 11-1-10-10-11 9-1 10-11" fill="#e9ac4e"/>
         <path d="M222 136q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9M77 74q0 6 6 7-6 1-6 7-1-6-6-7 5-1 6-7" fill="currentColor"/>
        </svg>
-       <img class="actor" src="../assets/characters/victorica.svg">
+       <img class="actor" src="../assets/originals/library.png">
       </div>
-      <h2 id="greet">圣玛格丽特书斋</h2>
+      <h2 id="greet">书梯上的维多利加</h2>
       <p id="hint">正在连接你的飞书私聊…</p>
     </article>
     <button id="past" hidden><svg><use href="#history"/></svg>查看最近消息</button>
@@ -66,17 +66,21 @@
   <div class="pages">
     <div id="look">
       <div class="choices">
-        <button data-char="violet" class="choice"><img src="../assets/characters/victorica.svg" alt=""><strong>维多利加</strong><small>GOSICK</small></button>
+        <button data-char="violet" class="choice"><img src="../assets/originals/library.png" alt=""><strong>维多利加</strong><small>GOSICK</small></button>
         <button data-char="ember" class="choice"><img src="../assets/characters/ember.svg" alt=""><strong>开司</strong><small>旅途邮差</small></button>
       </div>
-      <h3>角色皮肤</h3>
+      <div class="skin-label"><h3>角色皮肤</h3><button id="original">查看完整原图 ↗</button></div>
+      <div id="originals" class="choices">
+        <button class="swatch" id="library"><img src="../assets/originals/library-avatar.png" alt="">书梯</button>
+        <button class="swatch" id="armchair"><img src="../assets/originals/armchair-avatar.png" alt="">扶手椅</button>
+      </div>
       <div class="choices" id="skins"><button class="swatch" id="one"><i></i><span></span></button><button class="swatch" id="two"><i></i><span></span></button></div>
       <div class="choices" id="extra">
-        <button class="swatch" id="atelier"><i></i>原画风 · 藏书阁</button>
+        <button class="swatch" id="atelier"><i></i>绘本 · 藏书阁</button>
         <button class="swatch" id="custom">＋ 导入本机立绘</button>
       </div>
       <button id="replace" hidden>更换本机立绘</button>
-      <div class="line"><h3>桌宠大小</h3><div id="sizes"><button data-size="144">小</button><button data-size="180">中</button><button data-size="224">大</button></div></div>
+      <div class="line"><h3>桌宠大小</h3><div id="sizes"><button data-size="144">小</button><button data-size="180">中</button><button data-size="224">大</button><button data-size="280">特大</button></div></div>
     </div>
     <div id="account" hidden>
       <div id="pairing" hidden>
@@ -89,7 +93,7 @@
       <div class="line"><label for="interval">收起时检查消息</label><select id="interval"><option value="15">每 15 秒</option><option value="30">每 30 秒</option><option value="45">每 45 秒</option><option value="60">每分钟</option><option value="120">每 2 分钟</option></select></div>
       <div class="line"><label for="pinned">窗口保持置顶</label><input id="pinned" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.2.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.3.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
   </div>
   <div class="save"><div id="summary"></div><button id="apply">应用设置</button></div>

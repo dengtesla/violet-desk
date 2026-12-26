@@ -5,5 +5,13 @@
   "assets/icon.png": "c4c3837c5da218a0bcb02efaf593be33d6cc14e75b419c153ab1a3a6504965fc",
   "assets/icon.ico": "a5cae5db5eb78fb422a7b21af261598bcef6b1c5c1a0cef4188c6e075b1ff295",
   "assets/icon.icns": "ffc313d4a197a8c7ad97676bc6a86ff5d9c222f95947581d363102dd51367b0a",
-  "assets/tray.png": "c1ebc1db8322c8c71467541fab2340f74941e2414e40adca54ed3561f487761e"
+  "assets/tray.png": "c1ebc1db8322c8c71467541fab2340f74941e2414e40adca54ed3561f487761e",
+  "docs/library.png": "d85fd112cbca6a64801a6340409d30cc1a10b77cf984f862194a92f6a876dd1a",
+  "docs/wardrobe.png": "90ca1eaccc80650718fc1a94237179b378e1c3f53709b9ff1ee416613b190f64",
+  "assets/originals/armchair.png": "d7d4af05afe418208cbc8efb7ae1c2ef826795965ee3b47897dac84170a37f65",
+  "assets/originals/armchair-avatar.png": "3b431785538b6a4c848149c1275dee392e0c3ca23352cdd9497d2aeac9e2f4a4",
+  "assets/originals/armchair-full.png": "f5d2fad7c6970cf4db49a4d82c1f73927a446cce1ef02b3a8f1494de43a09f89",
+  "assets/originals/library.png": "5bf00490463e0022c52528948f011d03e64f922bd5119d0a5fa4faaea4b9dee3",
+  "assets/originals/library-avatar.png": "7de1bd56390393f3f5fb22bd2a70c5c4f22a1276deac713a9133e28dda0e1b99",
+  "assets/originals/library-full.png": "1cb5d5b314935274be6183e0ca16e82cb8815d83c7b79ce56d132e47424a0c95"
 }

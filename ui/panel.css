@@ -50,7 +50,14 @@ p{font-size:12px;color:var(--dim);line-height:1.7}
 #extra{margin-top:8px}
 #extra i{background:linear-gradient(135deg,#f7d595 48%,#343048 49%)}
 #replace{font-size:12px;color:var(--deep);margin:5px auto 0}
-#look .choice img{height:120px}
+#look .choice img{height:99px}
+#look .choice{padding:6px 5px 8px}
+#look .choice small{font-size:10px}
+.skin-label{margin:9px 0 6px;display:flex;justify-content:space-between;align-items:center}
+#original{font-size:12px;color:var(--deep)}
+#originals{margin-bottom:7px}
+#originals img{height:28px;width:28px;border-radius:50%;object-fit:cover}
+:root:is([data-palette=violetlibrary],[data-palette=violetarmchair]) #portrait img{width:100%;margin:0;object-fit:cover}
 #look .swatch{font-size:12px;height:37px}
 #look .line{min-height:48px}
 .msg{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:89%}

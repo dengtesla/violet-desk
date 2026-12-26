@@ -20,7 +20,7 @@ function read(){
 }
 function save(prefs){
   if(demo)return;
-  const data=JSON.stringify({...preferences(prefs),placement});
+  const data=JSON.stringify({...preferences(prefs),placement,artEdition:1});
   fs.writeFileSync(config()+'.tmp',data,{mode:0o600});
   fs.renameSync(config()+'.tmp',config());
 }
@@ -135,6 +135,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'reveal':model.reveal();break;
       case 'image':data=await pictures.read(args[0],args[1]);break;
       case 'view':await pictures.show(args[0],args[1]);break;
+      case 'original':await pictures.original(args[0]);break;
       case 'pickPortrait':
         if(demo)throw Error('请在正式模式导入本机立绘。');
         data=await pictures.choose();if(data)push();break;
@@ -194,11 +195,52 @@ async function check(){
     if(img.isEmpty())throw Error('empty image '+name);
     fs.writeFileSync(path.join(out,name+'.png'),img.toPNG());
   };
-  await shot(panel,'desk');await shot(pet,'pet');
+  const actor=s=>pet.webContents.executeJavaScript(s);
+  const checkPet=async(skin,width,height)=>{
+    await actor("$('figure').decode()");
+    assert.deepEqual(await actor("[$('figure').naturalWidth,$('figure').naturalHeight]"),[width,height]);
+    assert.ok(await actor(`(() => {
+      const a=$('figure').getBoundingClientRect(), b=$('face').getBoundingClientRect();
+      return !$('face').hidden && $('face').width===$('figure').naturalWidth*2 &&
+        ['top','left','width','height'].every(p=>Math.abs(a[p]-b[p])<1);
+    })()`));
+    await shot(pet,skin==='library'?'pet':'pet-armchair');
+    await actor("grabPet(); if(!reduced.matches){cancelAnimationFrame(frame);drawFace(started+110);cancelAnimationFrame(frame)}");
+    assert.ok(await actor("$('pet').classList.contains('moving') && !$('notice').hidden"));
+    if(!await actor('reduced.matches')){
+      assert.ok(await actor("pen.getImageData(0,0,canvas.width,canvas.height).data.some(n=>n>0)"));
+      await shot(pet,skin+'-blink');
+    }
+    await actor("dropPet()");
+    assert.ok(await actor("!$('pet').classList.contains('moving') && !$('notice').hidden"));
+    await actor("$('notice').hidden=true");
+  };
+  const checkOriginal=async(width,height)=>{
+    await script("$('original').click()");
+    for(let i=0;i<40&&!pictures.viewer?.isVisible();i++)await delay(100);
+    assert.ok(pictures.viewer?.isVisible());
+    const viewer=pictures.viewer.webContents;
+    await viewer.executeJavaScript("document.getElementById('photo').decode()");
+    assert.deepEqual(await viewer.executeJavaScript("[photo.naturalWidth,photo.naturalHeight]"),[width,height]);
+    pictures.close();
+  };
+  await shot(panel,'desk');
+  await checkPet('library',500,750);
   await script("document.getElementById('settings').click()");
   await shot(panel,'preferences');
   await script("document.getElementById('wardrobe').click()");
   await shot(panel,'settings');
+  await checkOriginal(500,750);
+  await script("document.getElementById('armchair').click()");
+  await shot(panel,'armchair');
+  await checkOriginal(370,540);
+  const recipient=model.prefs.binding;
+  await script("$('apply').click()");
+  await shot(panel,'chair-chat');
+  assert.equal(model.prefs.skins.violet,'armchair');
+  assert.equal(model.prefs.binding,recipient);
+  await checkPet('armchair',370,540);
+  await script("$('wardrobe').click()");
   await script("document.getElementById('two').click()");
   await shot(panel,'rose');
   await script("document.getElementById('atelier').click()");
@@ -207,6 +249,7 @@ async function check(){
   await script("document.querySelector('[data-char=ember]').click();document.getElementById('apply').click()");
   await delay(400);
   assert.equal(model.prefs.character,'ember');
+  assert.ok(await actor("$('face').hidden"));
   await shot(pet,'ember');
   await script("document.getElementById('text').value='这是一条试用消息。';document.getElementById('text').dispatchEvent(new Event('input'));document.getElementById('send').click()");
   await delay(670);await model.poll();assert.equal(model.messages.length,2);
@@ -236,6 +279,10 @@ async function check(){
 }
 async function boot(){
   const prefs=read(); placement=prefs.placement;
+  if(!prefs.artEdition&&prefs.skins&&prefs.skins.violet!=='custom'){
+    prefs.skins.violet='library';
+    if(prefs.character==='violet'&&prefs.size===180)prefs.size=224;
+  }
   model=new Session(demo?new Demo():new Feishu(),prefs,push,save);
   session.defaultSession.setPermissionRequestHandler((wc,permission,callback)=>callback(false));
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);

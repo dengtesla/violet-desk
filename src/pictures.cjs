@@ -76,6 +76,16 @@ class Pictures {
   async show(chat,id){
     const k=this.key(chat,id),data=await this.read(chat,id);
     if(!k||this.key(chat,id)!==k)return;
+    return this.display(data,k,()=>this.key(chat,id)===k);
+  }
+  async original(skin){
+    if(!['library','armchair'].includes(skin))throw Error('请选择书梯或扶手椅。');
+    const source=path.join(__dirname,'../assets/originals',skin+'-full.png');
+    const bitmap=nativeImage.createFromPath(source);
+    if(bitmap.isEmpty())throw Error('找不到立绘原图。');
+    return this.display(bitmap.toDataURL(),null,()=>true);
+  }
+  async display(data,k,valid){
     this.close();this.openKey=k;
     const area=screen.getDisplayMatching(this.panel.getBounds()).workArea;
     const width=Math.min(960,Math.floor(area.width*.84)),height=Math.min(800,Math.floor(area.height*.86));
@@ -88,7 +98,7 @@ class Pictures {
     w.webContents.on('will-navigate',e=>e.preventDefault());
     w.on('closed',()=>{if(this.viewer===w){this.viewer=null;this.openKey=null;}});
     await w.loadFile(path.join(__dirname,'../ui/viewer.html'));
-    if(!w.isDestroyed()&&this.key(chat,id)===k){w.webContents.send('action',data);w.show();}
+    if(!w.isDestroyed()&&valid()){w.webContents.send('action',data);w.show();}
   }
 }
 module.exports={Pictures};

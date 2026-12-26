@@ -1,7 +1,12 @@
 body{height:100vh;position:relative;display:grid;justify-items:center}
 #pet{position:absolute;bottom:5px;left:16px;right:16px;cursor:grab;text-align:center;outline:none}
 #pet:active{cursor:grabbing}
-#figure{display:block;width:100%;aspect-ratio:8/9;object-fit:contain;object-position:center bottom;filter:drop-shadow(0px 4px 2px #24193820);transform-origin:50% 85%}
+#art{position:relative;width:100%;aspect-ratio:8/9;pointer-events:none}
+#figure,#face{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+#figure{filter:drop-shadow(0px 4px 2px #24193820);transform-origin:50% 85%}
+/* Match the two images' transparent margins without changing the eye coordinates. */
+:root[data-palette=violetlibrary] #art>*{top:-10%;height:120%}
+:root[data-palette=violetarmchair] #art>*{top:-7%;height:107%}
 #pet.moving #tag{background:var(--accent)}
 #pet.moving .shadow{background:transparent;outline:2px dashed var(--shade);filter:none}
 :root[data-palette^="ember"] #figure{animation:float 4s ease-in-out infinite}

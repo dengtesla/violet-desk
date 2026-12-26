@@ -1,6 +1,6 @@
 const {contextBridge,ipcRenderer}=require('electron');
 const methods=['snapshot','toggle','hide','menu','quit','connect','login','refresh','reveal','send','apply','openChat','settings','later','pair'];
-methods.push('image','view','portrait','pickPortrait','viewerClose');
+methods.push('image','view','portrait','pickPortrait','viewerClose','original');
 const api={};
 for(const method of methods)api[method]=(...args)=>ipcRenderer.invoke('desk',method,...args).then(res=>{
   if(!res.ok)throw Error(res.message);

@@ -1,12 +1,12 @@
 'use strict';
 const {randomUUID} = require('node:crypto');
 const DEFAULT_BOT = '\u4f0a\u85e4\u5f00\u53f8';
-const defaults = {character:'violet', skins:{violet:0,ember:0}, size:180, interval:45, pinned:true, binding:''};
+const defaults = {character:'violet', skins:{violet:'library',ember:0}, size:224, interval:45, pinned:true, binding:''};
 function preferences(input={}) {
   return {
     character:input.character === 'ember' ? 'ember' : 'violet',
-    skins:{violet:[1,2,'custom'].includes(input.skins?.violet)?input.skins.violet:0, ember:input.skins?.ember===1 ? 1:0},
-    size:[144,180,224].includes(input.size) ? input.size:defaults.size,
+    skins:{violet:[0,1,2,'custom','library','armchair'].includes(input.skins?.violet)?input.skins.violet:defaults.skins.violet, ember:input.skins?.ember===1 ? 1:0},
+    size:[144,180,224,280].includes(input.size) ? input.size:defaults.size,
     interval:[15,30,45,60,120].includes(input.interval) ? input.interval:defaults.interval,
     pinned:input.pinned!==false,
     binding:typeof input.binding==='string' && /^oc_[\w-]+$/.test(input.binding) ? input.binding:'',

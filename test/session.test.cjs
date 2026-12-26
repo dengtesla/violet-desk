@@ -52,6 +52,25 @@ test('validates persisted preferences and strips unrelated properties', () => {
   assert.deepEqual(preferences(valid), valid);
 });
 
+test('changing a portrait keeps the same recipient, history and polling schedule', async t => {
+  const {session,apply,saves,calls,state,writes} = fixture(t, {binding:A,interval:60});
+  await session.connect();
+  session.reveal();
+  const before=state().messages;
+  assert.equal(state().prefs.skins.violet,'library');
+  for (const violet of ['armchair',0,1,2,'custom','library']) {
+    await apply({skins:{violet,ember:1},size:280});
+    const restored=preferences(saves.at(-1));
+    assert.deepEqual(restored.skins,{violet,ember:1});
+    assert.equal(restored.size,280);
+    assert.equal(restored.binding,A);
+    assert.equal(session.delay(),60000);
+    assert.deepEqual(state().messages,before);
+  }
+  assert.equal(calls.length,1);
+  assert.equal(writes.length,0);
+});
+
 test('first connection hides existing messages, does not notify, and persists only preferences', async t => {
   const { session, state, saves, frames, calls } = fixture(t);
   await session.connect();
