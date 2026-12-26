@@ -82,7 +82,7 @@ async function build(root = path.resolve(__dirname, '..')) {
     fs.copyFileSync(path.join(app, 'third_party', 'lark-cli', 'LICENSE'), path.join(bin, 'LICENSE.lark-cli'));
     const icon = path.join(app, 'assets', windows ? 'icon.ico' : 'icon.icns');
     const [folder] = await packager({
-      dir: app, out: path.join(root, 'out'), tmpdir: stage,
+      dir: app, out: path.join(root, 'out',process.env.VIOLET_VERSIONED_OUTPUT==='1'?'v'+version:''), tmpdir: stage,
       name: productName, appVersion: version, appBundleId: 'app.violetdesk.desktop',
       platform: process.platform, arch: process.arch,
       electronVersion: manifest.devDependencies.electron,

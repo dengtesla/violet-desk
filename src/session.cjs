@@ -5,7 +5,7 @@ const defaults = {character:'violet', skins:{violet:0,ember:0}, size:180, interv
 function preferences(input={}) {
   return {
     character:input.character === 'ember' ? 'ember' : 'violet',
-    skins:{violet:input.skins?.violet===1 ? 1:0, ember:input.skins?.ember===1 ? 1:0},
+    skins:{violet:[1,2,'custom'].includes(input.skins?.violet)?input.skins.violet:0, ember:input.skins?.ember===1 ? 1:0},
     size:[144,180,224].includes(input.size) ? input.size:defaults.size,
     interval:[15,30,45,60,120].includes(input.interval) ? input.interval:defaults.interval,
     pinned:input.pinned!==false,
@@ -34,7 +34,7 @@ class Session {
       ready:this.ready, loading:this.loading, sending:this.sending,
       waiting:this.waiting, unread:this.unread, synced:this.synced,
       canShowHistory:!this.showOld && this.messages.length>out.length,
-      messages:out.map(({id,role,text,deleted,createdAt})=>({id,role,text,deleted,createdAt}))};
+      messages:out.map(({id,role,text,deleted,createdAt,image,updatedAt})=>({id,role,text,deleted,createdAt,image:!!image&&!deleted,updatedAt}))};
   }
   notify(){this.update(this.snapshot());}
   show(visible){this.visible=visible; if(visible)this.unread=0; this.notify();}
@@ -60,7 +60,7 @@ class Session {
     this.reset(); this.loading=true; this.chat=bot; this.notify();
     const v=this.generation;
     try{
-      const {messages}=await this.api.history(bot.chatId,{size:25});
+      const {messages}=await this.api.history(bot.chatId,{size:50});
       if(v!==this.generation)return;
       this.baseline=new Set(messages.map(m=>m.id));
       this.merge(messages,false);

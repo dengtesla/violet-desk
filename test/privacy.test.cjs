@@ -16,3 +16,8 @@ test('blocks identifiers and tokens in source files without returning the value'
   }
   assert.equal(reason('test/adapter.test.cjs',Buffer.from("const id='oc_demo'")),'');
 });
+test('blocks embedded image content but permits empty MIME prefixes',()=>{
+  const prefix='data:image/png;base64,';
+  assert.equal(reason('src/main.cjs',Buffer.from(prefix)),'');
+  assert.ok(reason('src/main.cjs',Buffer.from(prefix+'a'.repeat(40))));
+});

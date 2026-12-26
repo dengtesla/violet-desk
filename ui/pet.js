@@ -1,20 +1,45 @@
 'use strict';
-let count=0,tick;
+let count=0,tick,character='violet',taps=[],phrase=0;
+const comments={
+  violet:['把书签留在这页。','谜底就藏在细节里。','来一块小蛋糕吗？','别打扰我看书呀。'],
+  ember:['今天的信，我来送。','来信了我就叫你。','走，去看看邮箱。','帽子要掉啦！']
+};
+function say(text,duration=2600,mail=false){
+  if(!mail&&count&&!$('notice').hidden)return;
+  $('notice').textContent=text;
+  $('notice').hidden=false;
+  clearTimeout(tick);tick=setTimeout(()=>$('notice').hidden=true,duration);
+}
+function react(){
+  const now=Date.now();
+  taps=taps.filter(n=>now-n<5000).concat(now);
+  const repeat=taps.length>=3;
+  say(comments[character][repeat?3:(phrase++%3)]);
+  if(repeat)taps=[];
+}
 desk.listen(data=>{
+  character=data.prefs.character;
   theme(data.prefs);
   $('name').textContent=chars[data.prefs.character].name;
   $('tag').classList.toggle('idle',!!data.error||data.paused||!data.ready);
   $('badge').hidden=!data.unread;
   $('badge').textContent=data.unread>99?'99+':data.unread;
   if(data.unread>count){
-    $('notice').textContent=(data.chat?.name||'机器人')+' 发来新消息';
-    $('notice').hidden=false;
-    clearTimeout(tick);tick=setTimeout(()=>$('notice').hidden=true,8000);
+    say((data.chat?.name||'机器人')+' 发来新消息',8000,true);
   }
-  if(!data.unread)$('notice').hidden=true;
+  if(count&&!data.unread)$('notice').hidden=true;
   count=data.unread;
 });
-draggable($('pet'),()=>desk.toggle());
+draggable($('pet'),e=>{
+  if(e?.shiftKey)react();else desk.toggle();
+},()=>{
+  $('pet').classList.add('moving');
+  say(character==='violet'?'带我去哪里？':'准备出发！',10000);
+},()=>{
+  $('pet').classList.remove('moving');
+  say(character==='violet'?'这里适合读书。':'新地址记住啦。');
+});
+$('pet').title='单击打开对话 · 拖动换位置 · Shift + 单击互动 · 右键菜单';
 $('notice').onclick=()=>desk.toggle();
 document.addEventListener('contextmenu',e=>{e.preventDefault();desk.menu();});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')desk.toggle();});

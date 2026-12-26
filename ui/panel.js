@@ -1,6 +1,48 @@
 'use strict';
 let state, draft, currentId='', previous='', toastTimer, submitting=false;
 const drafts=new Map();
+const photos=new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting){
+    photos.unobserve(e.target);
+    e.target.load?.();
+  }
+},{root:$('scroll'),rootMargin:'80px'});
+let active=0;
+const jobs=[];
+function pump(){
+  while(jobs.length&&active<2){
+    const {node,load}=jobs.shift();
+    if(!node.isConnected)continue;
+    active++;load().finally(()=>{active--;pump();});
+  }
+}
+function thumbnail(message,id){
+  const el=document.createElement('button');
+  el.className='media'; el.textContent='载入图片…';
+  el.load=()=>{
+    el.disabled=true;el.textContent='载入图片…';
+    jobs.push({node:el,load:async()=>{
+      try{
+        const img=new Image();
+        img.alt='聊天图片，点击放大';
+        img.src=await desk.image(id,message.id);
+        await img.decode();
+        if(!el.isConnected||currentId!==id)return;
+        const follow=nearEnd();
+        el.replaceChildren(img);el.classList.add('loaded');
+        el.title='查看大图';
+        el.onclick=()=>desk.view(id,message.id).catch(e=>toast(e.message));
+        if(follow)requestAnimationFrame(goBottom);
+      }catch(e){
+        el.title=e.message;
+        el.textContent='图片加载失败 · 点击重试';
+        el.onclick=()=>{toast(el.title);el.load();};
+      }finally{el.disabled=false;}
+    }});
+    pump();
+  };
+  photos.observe(el);return el;
+}
 const fmt=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
 function toast(text){
   $('toast').textContent=text;$('toast').hidden=false;
@@ -39,19 +81,32 @@ function render(next){
   $('error').textContent=paused?'自动检查已暂停，仍可手动刷新。':error;
   $('past').hidden=!state.canShowHistory;
   $('empty').hidden=messages.length>0;
-  $('greet').textContent=persona.skins[prefs.skins[prefs.character]];
+  $('greet').textContent=persona.skins[prefs.skins[prefs.character]]||'我的书房';
   $('hint').textContent=loading?'正在连接你的飞书私聊…':demo?'离线体验 · 只模拟回复，不发送到飞书':ready?'发给「'+chat.name+'」的消息会同步到飞书':'请在「会话与偏好」里连接飞书。';
   const sig=JSON.stringify(messages);
   if(sig!==previous){
     previous=sig;
+    photos.disconnect();
+    const kept=new Map([...$('list').children].map(el=>[el.dataset.id,el]));
     const rows=messages.map(m=>{
+      const existing=kept.get(m.id);
+      const version=JSON.stringify(m);
+      if(existing?.version===version){
+        const photo=existing.querySelector('.media:not(.loaded)');
+        if(photo&&!photo.disabled&&!photo.onclick)photos.observe(photo);
+        return existing;
+      }
       const el=document.createElement('div');el.className='msg '+m.role;
+      el.dataset.id=m.id;el.version=version;
       const stamp=document.createElement('small'),body=document.createElement('p');
       const t=new Date(m.createdAt);
       const date=new Date().toDateString()===t.toDateString()?'':(t.getMonth()+1)+'/'+t.getDate()+' ';
       stamp.textContent=(m.role==='me'?'我':chat.name)+'  ·  '+date+fmt.format(t);
       body.textContent=m.text;body.classList.toggle('recalled',Boolean(m.deleted));
-      el.append(stamp,body);return el;
+      el.append(stamp);
+      if(!m.image||m.text!=='图片')el.append(body);
+      if(m.image)el.append(thumbnail(m,currentId));
+      return el;
     });
     $('list').replaceChildren(...rows);
     if(near || (wasHistory&&!next.canShowHistory) || messages.at(-1)?.role==='me')requestAnimationFrame(goBottom);
@@ -101,6 +156,11 @@ function paint(){
     el.classList.toggle('selected',el.dataset.char===c);
   });
   $('skins').classList.toggle('ember',c==='ember');
+  $('extra').hidden=c!=='violet';
+  $('atelier').classList.toggle('selected',draft.skins.violet===2);
+  $('custom').classList.toggle('selected',draft.skins.violet==='custom');
+  $('custom').textContent=state.custom?'本机立绘':'＋ 导入本机立绘';
+  $('replace').hidden=c!=='violet'||!state.custom;
   ['one','two'].forEach((id,n)=>{
     $(id).classList.toggle('selected',draft.skins[c]===n);
     $(id).querySelector('span').textContent=look.skins[n];
@@ -114,6 +174,7 @@ function preferences(look){
   $('look').hidden=!look;$('account').hidden=look;
   $('tabLook').classList.toggle('selected',look);$('tabAccount').classList.toggle('selected',!look);
   paint();
+  if(state.custom&&!portraitData)desk.portrait().then(data=>{portraitData=data;if(draft)paint();});
 }
 function back(){
   if(!state)return;
@@ -126,6 +187,14 @@ on('tabLook',()=>preferences(true));on('tabAccount',()=>preferences(false));
 document.querySelectorAll('[data-char]').forEach(el=>el.onclick=()=>{draft.character=el.dataset.char;paint();});
 document.querySelectorAll('[data-size]').forEach(el=>el.onclick=()=>{draft.size=Number(el.dataset.size);paint();});
 for(const [i,id] of ['one','two'].entries())on(id,()=>{draft.skins[draft.character]=i;paint();});
+on('atelier',()=>{draft.skins.violet=2;paint();});
+async function choosePortrait(){
+  const data=await desk.pickPortrait();
+  if(!data||!draft)return;
+  portraitData=data;draft.skins.violet='custom';paint();
+}
+on('custom',()=>{if(!state.custom)return choosePortrait();draft.skins.violet='custom';paint();});
+on('replace',choosePortrait);
 $('recipient').onchange=updateSummary;
 on('apply',async()=>{
   if(state.bots.length&&!$('recipient').value){preferences(false);throw Error('请选择收件人。');}

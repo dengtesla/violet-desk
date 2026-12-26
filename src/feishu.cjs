@@ -3,7 +3,9 @@
 // Main process only. The official CLI keeps OAuth credentials in its own store.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { existsSync } = require('node:fs');
+const { constants, existsSync } = require('node:fs');
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 
 const PROFILE = process.env.KAIJI_CLI_PROFILE || 'feishu-pet';
@@ -11,6 +13,9 @@ const SCOPES = 'im:chat:read im:message im:message.p2p_msg:get_as_user im:messag
 const MISSING_TOOL = '未找到飞书命令行工具，请安装 lark-cli。';
 const INVALID = '飞书响应格式异常，请检查工具版本和授权。';
 const INCOMPLETE = '飞书未返回完整的会话列表，请重新连接。';
+const MAX_IMAGE = 8 * 1024 * 1024;
+const IMAGE_FILE = 'preview.bin';
+const IMAGE_INVALID = '图片格式不支持、文件过大或无法读取，请在飞书查看。';
 
 function resolveCli() {
   if (process.env.LARK_CLI_PATH) return process.env.LARK_CLI_PATH;
@@ -27,10 +32,10 @@ function resolveCli() {
   return candidates.find(file => existsSync(file)) || name;
 }
 
-function runCli(exe, args, input) {
+function runCli(exe, args, input, { cwd } = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn(exe, args, {
-      shell: false,
+      cwd, shell: false,
       windowsHide: true,
       env: {
         ...process.env,
@@ -91,10 +96,22 @@ function failure(response) {
   return '飞书请求失败，请核对授权或网络。';
 }
 
-function preview(row) {
+function imageKey(row, body) {
+  if (row.deleted || !/^om_[A-Za-z0-9_-]{1,256}$/.test(row.message_id)) return null;
+  let key;
+  if (row.msg_type === 'image') key = body?.image_key || body?.file_key;
+  if (row.msg_type === 'post') {
+    const post = body?.zh_cn || body?.en_us || body;
+    if (Array.isArray(post?.content)) {
+      key = post.content.flat().find(element => element?.tag === 'img')?.image_key;
+    }
+  }
+  return typeof key === 'string' && /^img_[A-Za-z0-9_-]{1,256}$/.test(key) ? key : null;
+}
+
+function preview(row, body, image) {
   if (row.deleted) return '消息已撤回';
-  const raw = row.body?.content;
-  const body = typeof raw === 'string' ? parse(raw) : raw;
+  if (row.msg_type === 'image') return '图片';
   if (row.msg_type === 'text' && typeof body?.text === 'string') return body.text;
   if (row.msg_type === 'post') {
     const post = body?.zh_cn || body?.en_us || body;
@@ -103,9 +120,74 @@ function preview(row) {
       ? line.map(e => e?.text || e?.user_name || '').join('') : ''
     )].join('\n').trim();
     if (text) return text;
+    if (image) return '图片';
   }
   const labels = { image: '图片', interactive: '消息卡片', audio: '语音', file: '文件', media: '视频', sticker: '表情' };
   return '收到一条' + (Object.hasOwn(labels, row.msg_type) ? labels[row.msg_type] : '消息') + '，请在飞书查看。';
+}
+
+// Never infer the media type from the server-provided filename or extension.
+// Check dimensions before asking a browser decoder to allocate the bitmap.
+function imageType(b) {
+  const four = offset => b.toString('latin1', offset, offset + 4);
+  const sized = (kind, w, h) => w && h && w <= 16384 && h <= 16384 && w*h <= 32000000 ? kind : null;
+  if (b.length < 14) return null;
+  if (b.length >= 33 && b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' &&
+      four(12) === 'IHDR' && b.readUInt32BE(8) === 13) {
+    return sized('png', b.readUInt32BE(16), b.readUInt32BE(20));
+  }
+  if (/^GIF8[79]a$/.test(b.toString('latin1', 0, 6))) return sized('gif', b.readUInt16LE(6), b.readUInt16LE(8));
+  if (b.length >= 25 && four(0) === 'RIFF' && four(8) === 'WEBP' && b.readUInt32LE(4) + 8 === b.length) {
+    const tag = four(12);
+    if (tag === 'VP8L' && b[20] === 0x2f) {
+      const bits = b.readUInt32LE(21);
+      return sized('webp', (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
+    }
+    if (b.length < 30) return null;
+    if (tag === 'VP8X') return sized('webp', b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1);
+    if (tag === 'VP8 ' && b.readUIntBE(23, 3) === 0x9d012a) {
+      return sized('webp', b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff);
+    }
+  }
+  if (b.readUInt16BE(0) === 0xffd8) {
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const marker = b[i + 1];
+      if (marker === 0xff) { i++; continue; }
+      const length = b.readUInt16BE(i + 2);
+      if (length < 2 || i + 2 + length > b.length || marker === 0xda || marker === 0xd9) return null;
+      if ([0xc0, 0xc1, 0xc2].includes(marker) && length >= 8) {
+        return sized('jpeg', b.readUInt16BE(i + 7), b.readUInt16BE(i + 5));
+      }
+      i += length + 2;
+    }
+  }
+  return null;
+}
+
+async function loadPreview(dir) {
+  // Only read the fixed file under the private temporary directory. Ignore all
+  // paths returned in CLI JSON, including absolute or parent-relative ones.
+  const file = path.join(dir, IMAGE_FILE);
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size < 1 || stat.size > MAX_IMAGE ||
+      path.relative(dir, await fs.realpath(file)) !== IMAGE_FILE) throw new Error();
+  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const current = await handle.stat();
+    if (!current.isFile() || current.nlink !== 1 || current.size !== stat.size || current.ino !== stat.ino) throw new Error();
+    const bytes = Buffer.alloc(current.size);
+    let used = 0;
+    while (used < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used);
+      if (!bytesRead) throw new Error();
+      used += bytesRead;
+    }
+    const type = imageType(bytes);
+    if (!type) throw new Error();
+    return 'data:image/' + type + ';base64,' + bytes.toString('base64');
+  } finally {
+    await handle.close();
+  }
 }
 
 function milliseconds(value) {
@@ -116,6 +198,7 @@ function milliseconds(value) {
 
 class Feishu {
   #allowed = new Set();
+  #images = new Map();
   #run;
   #exe;
   #profile;
@@ -126,10 +209,10 @@ class Feishu {
     this.#profile = profile;
   }
 
-  async #request(args, input = '') {
+  async #request(args, input = '', options) {
     let proc;
     try {
-      proc = await this.#run(this.#exe, ['--profile', this.#profile, ...args, '--as', 'user', '--format', 'json'], input);
+      proc = await this.#run(this.#exe, ['--profile', this.#profile, ...args, '--as', 'user', '--format', 'json'], input, options);
     } catch (err) {
       throw new Error(err?.code === 'ENOENT' ? MISSING_TOOL : '飞书工具启动失败或响应超时。');
     }
@@ -154,6 +237,7 @@ class Feishu {
     // Only the verified bot directory crosses the main process boundary. Do not
     // fetch any message history during discovery, even to fill missing names.
     this.#allowed.clear();
+    this.#images.clear();
     const bots = new Map(), cursors = new Set();
     let token;
     for (let i = 0; i < 100; i++) {
@@ -182,29 +266,76 @@ class Feishu {
 
   async history(chatId, { size = 25, token } = {}) {
     this.#check(chatId);
+    const directory = this.#allowed;
     if (!Number.isInteger(size) || size < 1 || size > 50) throw new Error('消息页大小应为 1 至 50。');
     const params = { container_id_type: 'chat', container_id: chatId, page_size: size, sort_type: 'ByCreateTimeDesc' };
     if (token) params.page_token = token;
     const page = await this.#request(['api', 'GET', '/open-apis/im/v1/messages', '--params', JSON.stringify(params)]);
+    if (directory !== this.#allowed || !directory.has(chatId)) throw new Error('会话已变更，请重新连接。');
     const items = page.items ?? [];
     if (!Array.isArray(items)) throw new Error(INVALID);
     if (page.has_more && (!page.page_token || page.page_token === token)) throw new Error('消息分页异常，请稍后刷新。');
-    const messages = [];
+    const messages = [], resources = new Map();
     for (const row of items) {
       if (row?.chat_id !== chatId || !row.message_id || typeof row.message_id !== 'string') {
         throw new Error('飞书返回了其他会话或无效的消息，已停止读取。');
       }
       const sender = row.sender?.sender_type;
+      const raw = row.body?.content;
+      const body = typeof raw === 'string' ? parse(raw) : raw;
+      resources.set(row.message_id, null);
       if (!['user', 'app', 'bot'].includes(sender)) continue;
+      const key = imageKey(row, body);
+      if (key) resources.set(row.message_id, key);
       const createdAt = milliseconds(row.create_time);
       messages.push({
         id: row.message_id, chatId, role: sender === 'user' ? 'me' : 'bot',
-        text: preview(row), createdAt, updatedAt: milliseconds(row.update_time) || createdAt,
+        text: preview(row, body, key), image: Boolean(key), createdAt, updatedAt: milliseconds(row.update_time) || createdAt,
         deleted: Boolean(row.deleted),
       });
     }
+    // Commit only after the entire page passed chat validation. Never expose
+    // resource keys to the renderer, nor accept resource keys from it.
+    for (const [id, key] of resources) {
+      this.#images.delete(id);
+      if (key) this.#images.set(id, { chatId, key });
+    }
+    while (this.#images.size > 512) this.#images.delete(this.#images.keys().next().value);
     messages.sort((a, b) => b.createdAt - a.createdAt);
     return { messages, hasMore: Boolean(page.has_more), token: page.page_token || '' };
+  }
+
+  async image(chatId, messageId) {
+    this.#check(chatId);
+    const item = this.#images.get(messageId);
+    if (!item || item.chatId !== chatId) throw new Error('当前会话中没有此图片，请刷新消息。');
+    const directory = this.#allowed;
+    let dir, failureMessage = IMAGE_INVALID;
+    try {
+      // The CLI accepts cwd on both Windows and macOS. An explicit extension
+      // prevents the remote Content-Disposition header from naming the file.
+      dir = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'violet-img-'));
+      try {
+        await this.#request(['im', '+messages-resources-download', '--message-id', messageId,
+          '--file-key', item.key, '--type', 'image', '--output', IMAGE_FILE], '', { cwd: dir });
+      } catch (err) {
+        failureMessage = err.message.includes('权限不足')
+          ? '图片读取权限不足，请核对 im:message:readonly，或在飞书中查看。'
+          : '图片下载失败，请检查飞书授权或网络。';
+        throw err;
+      }
+      const result = await loadPreview(dir);
+      const current = this.#images.get(messageId);
+      if (directory !== this.#allowed || current?.chatId !== chatId || current.key !== item.key) throw new Error();
+      return result;
+    } catch {
+      throw new Error(failureMessage);
+    } finally {
+      if (dir) {
+        try { await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); }
+        catch { throw new Error('无法清理系统临时图片，请检查本机文件权限。'); }
+      }
+    }
   }
 
   async send(chatId, text, uuid = randomUUID()) {

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head>
-<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'self';script-src 'self';img-src 'self';">
+<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'self';script-src 'self';img-src 'self' data:;">
 <title>Violet Desk · 飞书私聊</title>
 <link rel="stylesheet" href="common.css"><link rel="stylesheet" href="panel.css"></head>
 <body>
@@ -71,6 +71,11 @@
       </div>
       <h3>角色皮肤</h3>
       <div class="choices" id="skins"><button class="swatch" id="one"><i></i><span></span></button><button class="swatch" id="two"><i></i><span></span></button></div>
+      <div class="choices" id="extra">
+        <button class="swatch" id="atelier"><i></i>原画风 · 藏书阁</button>
+        <button class="swatch" id="custom">＋ 导入本机立绘</button>
+      </div>
+      <button id="replace" hidden>更换本机立绘</button>
       <div class="line"><h3>桌宠大小</h3><div id="sizes"><button data-size="144">小</button><button data-size="180">中</button><button data-size="224">大</button></div></div>
     </div>
     <div id="account" hidden>
@@ -84,7 +89,7 @@
       <div class="line"><label for="interval">收起时检查消息</label><select id="interval"><option value="15">每 15 秒</option><option value="30">每 30 秒</option><option value="45">每 45 秒</option><option value="60">每分钟</option><option value="120">每 2 分钟</option></select></div>
       <div class="line"><label for="pinned">窗口保持置顶</label><input id="pinned" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.1.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.2.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
   </div>
   <div class="save"><div id="summary"></div><button id="apply">应用设置</button></div>

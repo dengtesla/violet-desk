@@ -15,7 +15,7 @@ const sensitive=[
   /(?:feishu\.cn|larksuite\.com)\/(?:open-apis\/bot\/v[12]\/hook|(?:docx|wiki|base|sheets|drive|file))\/[a-z0-9-]{8,}/i,
   /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/,
   /(?:[a-z]:[\\/]users[\\/]|\/(?:Users|home)\/)[^\/\\\s]+[\\/]/i,
-  /data:(?:image|application|video|audio)\/[^,]{1,120};base64,/i
+  /data:(?:image|application|video|audio)\/[^,]{1,120};base64,\s*[a-z0-9+/]{4}/i
 ];
 function reason(file,bytes){
   if(Object.hasOwn(reviewed,file))return createHash('sha256').update(bytes).digest('hex')===reviewed[file]?'':'图片已更改，需确认只含演示数据';

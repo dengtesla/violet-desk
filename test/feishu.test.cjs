@@ -3,6 +3,9 @@
 // Every test replaces the process runner. No credentials, CLI, or network access.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 const { Feishu, resolveCli, SCOPES } = require('../src/feishu.cjs');
 
 const chat = 'oc_demo';
@@ -13,9 +16,10 @@ function setup(...responses) {
   const calls = [];
   const cli = new Feishu({
     profile: 'fixture', exe: 'never-executed',
-    run: async (exe, args, input) => {
-      calls.push({ exe, args, input });
-      const res = responses.shift();
+    run: async (exe, args, input, options) => {
+      calls.push({ exe, args, input, options });
+      const fixture = responses.shift();
+      const res = typeof fixture === 'function' ? await fixture(options) : fixture;
       if (res instanceof Error) throw res;
       if (res?.raw) return res.raw;
       return { code: 0, stdout: JSON.stringify({ ok: true, identity: 'user', data: res }), stderr: '' };
@@ -89,9 +93,9 @@ test('history normalizes time, roles, and rich text in newest-first order', asyn
     hasMore: true, token: 'second',
     messages: [
       { id: 'om_beta', chatId: chat, role: 'me', createdAt: 1730000005000, updatedAt: 1730000005000,
-        deleted: false, text: '标题\n第一行\n次行' },
+        deleted: false, image: false, text: '标题\n第一行\n次行' },
       { id: 'om_alpha', chatId: chat, role: 'bot', createdAt: 1730000000123, updatedAt: 1730000000456,
-        deleted: false, text: '你好' },
+        deleted: false, image: false, text: '你好' },
     ],
   });
   const args = calls[1].args;
@@ -146,4 +150,114 @@ test('uncertain sends are never retried, and failures are redacted', async () =>
 test('rejects a bot identity even when the CLI reports success', async () => {
   const { cli } = setup({ raw: { code: 0, stdout: JSON.stringify({ identity: 'bot', data: directory }) } });
   await assert.rejects(cli.bots(), /本人身份/);
+});
+
+const key = 'img_v3_fixture-alpha';
+const photo = row({ msg_type: 'image', body: { content: JSON.stringify({ image_key: key }) } });
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1kAAAAASUVORK5CYII=', 'base64');
+const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+function download(bytes) {
+  return async ({ cwd }) => {
+    await fs.writeFile(path.join(cwd, 'preview.bin'), bytes);
+    return { saved_path: path.join(cwd, 'preview.bin'), size_bytes: bytes.length };
+  };
+}
+
+test('images can only be fetched by their original message in the verified conversation', async () => {
+  const { cli, calls } = setup({ chats: [bot, { ...bot, chat_id: 'oc_second' }] },
+    { items: [photo] }, download(png), { items: [{ ...photo, deleted: true }] });
+  await cli.bots();
+  await assert.rejects(cli.image(chat, photo.message_id), /没有此图片/);
+  const page = await cli.history(chat);
+  assert.equal(page.messages[0].image, true);
+  assert.equal(page.messages[0].text, '图片');
+  assert.ok(!JSON.stringify(page).includes(key));
+  await assert.rejects(cli.image('oc_second', photo.message_id), /没有此图片/);
+  await assert.rejects(cli.image('oc_unknown', photo.message_id), /选择/);
+  await assert.rejects(cli.image(chat, key), /没有此图片/);
+  assert.equal(calls.length, 2);
+  assert.equal(await cli.image(chat, photo.message_id), 'data:image/png;base64,' + png.toString('base64'));
+  const { args, options } = calls[2];
+  assert.deepEqual(args, ['--profile', 'fixture', 'im', '+messages-resources-download',
+    '--message-id', photo.message_id, '--file-key', key, '--type', 'image', '--output', 'preview.bin',
+    '--as', 'user', '--format', 'json']);
+  assert.equal(path.dirname(options.cwd), await fs.realpath(tmpdir()));
+  await assert.rejects(fs.stat(options.cwd), { code: 'ENOENT' });
+  const removed = await cli.history(chat);
+  assert.equal(removed.messages[0].image, false);
+  await assert.rejects(cli.image(chat, photo.message_id), /没有此图片/);
+  assert.equal(calls.length, 4);
+});
+
+test('rich text keeps its caption and provides the first inline picture without exposing its resource key', async () => {
+  const { cli } = setup(directory, { items: [row({ msg_type: 'post', body: { content: { zh_cn: {
+    content: [[{ tag: 'text', text: '图注' }, { tag: 'img', image_key: key }]],
+  } } } })] }, download(gif), directory);
+  await cli.bots();
+  const page = await cli.history(chat);
+  assert.equal(page.messages[0].text, '图注');
+  assert.equal(page.messages[0].image, true);
+  assert.equal(await cli.image(chat, photo.message_id), 'data:image/gif;base64,' + gif.toString('base64'));
+  await cli.bots();
+  await assert.rejects(cli.image(chat, photo.message_id), /没有此图片/);
+});
+
+test('rejects resource keys that are malformed or belong to a rejected page', async () => {
+  const { cli, calls } = setup(directory, { items: [photo, row({ chat_id: 'oc_wrong' })] },
+    { items: [{ ...photo, body: { content: { image_key: 'img_../../private' } } },
+      { ...photo, message_id: '--bad' }, { ...photo, message_id: 'om_file', msg_type: 'file' }] });
+  await cli.bots();
+  await assert.rejects(cli.history(chat), /其他会话/);
+  await assert.rejects(cli.image(chat, photo.message_id), /没有此图片/);
+  const page = await cli.history(chat);
+  assert.ok(page.messages.every(m => m.image === false));
+  await assert.rejects(cli.image(chat, '--bad'), /没有此图片/);
+  await assert.rejects(cli.image(chat, photo.message_id), /没有此图片/);
+  assert.equal(calls.length, 3);
+});
+
+test('accepts JPEG and WebP by binary header rather than an extension', async () => {
+  const jpeg = Buffer.from('ffd8ffc0000b080001000101011100ffd9', 'hex');
+  const webp = Buffer.from('5249464612000000574542505650384c050000002f0000000000', 'hex');
+  const { cli } = setup(directory, { items: [photo] }, download(jpeg), download(webp));
+  await cli.bots();
+  await cli.history(chat);
+  assert.match(await cli.image(chat, photo.message_id), /^data:image\/jpeg;base64,/);
+  assert.match(await cli.image(chat, photo.message_id), /^data:image\/webp;base64,/);
+});
+
+test('oversized and non-image files, directory tricks and access failures clean up temporary files', async () => {
+  const huge = Buffer.from(png);
+  huge.writeUInt32BE(20000, 16);
+  const { cli, calls } = setup(directory, { items: [photo] },
+    download(Buffer.from('<svg onload="malicious()"></svg>')), download(huge),
+    async ({ cwd }) => {
+      const file = path.join(cwd, 'preview.bin');
+      await fs.writeFile(file, png);
+      await fs.truncate(file, 8 * 1024 * 1024 + 1);
+      return {};
+    },
+    async ({ cwd }) => {
+      await fs.writeFile(path.join(cwd, 'other.png'), png);
+      return { saved_path: 'other.png' };
+    },
+    async ({ cwd }) => {
+      await fs.mkdir(path.join(cwd, 'preview.bin'));
+      return {};
+    },
+    async ({ cwd }) => {
+      await fs.writeFile(path.join(cwd, 'preview.bin'), png);
+      return { raw: { code: 1, stderr: JSON.stringify({ error: { type: 'permission', message: key } }) } };
+    });
+  await cli.bots();
+  await cli.history(chat);
+  for (let i = 0; i < 6; i++) {
+    await assert.rejects(cli.image(chat, photo.message_id), err => {
+      assert.ok(!err.message.includes(key) && !err.message.includes(photo.message_id));
+      assert.match(err.message, i === 5 ? /im:message:readonly/ : /图片/);
+      return true;
+    });
+    await assert.rejects(fs.stat(calls.at(-1).options.cwd), { code: 'ENOENT' });
+  }
+  assert.equal(new Set(calls.slice(2).map(c => c.options.cwd)).size, 6);
 });
