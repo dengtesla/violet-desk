@@ -46,6 +46,12 @@ pnpm build
 
 已有对应架构的原生 CLI 时也可用环境变量 `LARK_CLI_PATH` 指定位置，`KAIJI_CLI_PROFILE` 可以切换本机已有配置。开发期运行 `pnpm start`。在 GitHub 的 Actions 页面手动运行 Desktop packages 可分别打包三个目标，执行离线收发、皮肤、未读提醒测试。下载产物后若包含内层 zip，请继续解压。构建不需要飞书凭据。
 
+## 提交前的隐私检查
+
+本机在此仓库启用提交钩子。新克隆可执行 `git config --local core.hooksPath .githooks`。用 `node scripts/privacy-check.cjs` 检查暂存版本，或加 `--history` 检查所有本地分支的历史。检查在本机完成，仅报告类别，不打印匹配内容。
+
+请勿提交应用凭据、个人授权、配置、聊天导出或真实聊天截图。演示只用虚构会话。新增截图和图标要核对内容后再更新 `scripts/reviewed-art.json`。自动检查只能识别已知模式，不能代替人工审查。
+
 ## 依赖来源
 
 窗口位置逻辑改编自 [TonyNa-code/desktop-pet v0.5.3](third_party/desktop-pet/README.md)。保留其 MIT 许可。飞书调用使用 [larksuite/cli v1.0.102](third_party/lark-cli/README.md)。角色图并非来自上游仓库。《GOSICK》角色权利归原权利人所有。本项目仅供私有开发和内部试用。

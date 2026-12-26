@@ -18,3 +18,45 @@ coverage/
 *.dmg
 *.asar
 *.tsbuildinfo
+# Local accounts and conversations never belong in the source tree.
+.lark*/
+.feishu*/
+.config/
+.credentials/
+userData/
+User Data/
+Default/
+Local Storage/
+Session Storage/
+IndexedDB/
+Cache/
+logs/
+sessions/
+messages/
+transcripts/
+exports/
+screenshots/
+preferences.json
+config.json
+credentials*.json
+secrets*.json
+tokens*.json
+*token.json
+auth.json
+cookies*
+*.har
+*.db
+*.db-*
+*.sqlite*
+*.p12
+*.jks
+*.kdbx
+*.keystore
+*.env
+.npmrc
+*.bak
+*.dump
+*.dmp
+*.crash
+*.tar.gz
+*.app/
