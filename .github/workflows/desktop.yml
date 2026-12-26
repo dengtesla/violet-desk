@@ -1,0 +1,59 @@
+name: Desktop packages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows-x64, os: windows-2025, arch: x64 }
+          - { name: macOS-Apple-Silicon, os: macos-15, arch: arm64 }
+          - { name: macOS-Intel, os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify architecture
+        run: node -e "if(process.arch!=='${{ matrix.arch }}')process.exit(1)"
+      - name: Install pinned build tools
+        run: npx --yes pnpm@11.25.0 install --frozen-lockfile --ignore-scripts
+      - name: Offline tests
+        run: node --test "test/*.test.cjs"
+      - name: Fetch and verify the public CLI
+        run: node scripts/prepare-cli.cjs
+      - name: Package desktop client
+        run: node scripts/build.cjs
+      - name: Verify and archive Mac app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="out/Violet Desk-darwin-${{ matrix.arch }}/Violet Desk.app"
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict --verbose=2 "$bundle"
+          "$bundle/Contents/MacOS/Violet Desk" --demo --smoke
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "out/Violet-Desk-${{ matrix.name }}.zip"
+      - name: Verify and archive Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $test = Start-Process -FilePath 'out/Violet Desk-win32-x64/Violet Desk.exe' -ArgumentList '--demo','--smoke' -PassThru -Wait
+          if ($test.ExitCode -ne 0) { throw 'Desktop smoke test failed' }
+          7z a -tzip -mx=5 out/Violet-Desk-Windows-x64.zip 'out/Violet Desk-win32-x64'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Violet-Desk-${{ matrix.name }}
+          path: out/Violet-Desk-${{ matrix.name }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

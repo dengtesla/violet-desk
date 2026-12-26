@@ -1,0 +1,21 @@
+{
+  "name": "violet-desk",
+  "productName": "Violet Desk",
+  "version": "0.1.0",
+  "description": "A small, characterful desktop companion for Feishu bot conversations.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "src/main.cjs",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "test": "node --test test/*.test.cjs",
+    "smoke": "electron . --demo --smoke",
+    "build": "node scripts/build.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "@electron/packager": "20.3.1"
+  }
+}

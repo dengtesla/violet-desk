@@ -1,0 +1,16 @@
+:root[data-palette=ember0]{--ink:#372c22;--dim:#84694c;--accent:#a65b26;--deep:#854221;--pale:#fee9cc;--white:#fffcf7;--edge:#efdeca;--light:#fff7ec;--shade:#fac572;--scene:#744128}
+:root[data-palette=ember1]{--ink:#183e48;--dim:#526f7c;--accent:#126e80;--deep:#135467;--pale:#d8f2f5;--white:#fbfefe;--edge:#d2e7ea;--light:#f0fafb;--shade:#72c9d6;--scene:#21516d}
+:root,:root[data-palette=violet0]{--ink:#29272d;--dim:#6e6559;--accent:#395d52;--deep:#223e36;--pale:#f3e6cb;--white:#fffdf7;--edge:#e3d7bc;--light:#f9f5eb;--shade:#c6a460;--scene:#373138}
+:root[data-palette=violet1]{--ink:#3c232c;--dim:#88626a;--accent:#88384a;--deep:#6a2439;--pale:#f6e2db;--white:#fffafa;--edge:#ebd4ca;--light:#fff5ee;--shade:#d09a84}
+:root[data-palette],:root{--tint:brightness(1)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;user-select:none;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:none;cursor:pointer;transition:background .18s ease, color .18s ease,transform .15s ease;background:none;padding:0}
+button:active:not(:disabled){transform:scale(.96)}
+button:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+img{pointer-events:none;-webkit-user-drag:none}
+.actor{filter:var(--tint)}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
