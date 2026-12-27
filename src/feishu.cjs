@@ -301,6 +301,45 @@ class Feishu {
       '--params', JSON.stringify(params), '--data', '-'], JSON.stringify({ query: '', filter }));
   }
 
+  // Search also returns replies hidden inside old threads. Project away bodies
+  // and sender details in the CLI, before the response enters the desktop app.
+  async notificationGroupMeta(ids) {
+    if (!Array.isArray(ids) || ids.length > 50 ||
+        ids.some(id => typeof id !== 'string' || !/^om_[\w-]{1,256}$/.test(id))) throw Error(INVALID);
+    if (!ids.length) return [];
+    const requested = new Set(ids);
+    const projection = '({identity,ok,code} | with_entries(select(.value!=null))) + ' +
+      '{items:[.data.items[]|{message_id,chat_id,thread_id,parent_id,root_id,deleted,msg_type}]}';
+    const data = await this.#request(['api', 'GET', '/open-apis/im/v1/messages/mget',
+      '--params', '-', '--jq', projection], JSON.stringify({message_ids: [...requested]}));
+    if (!Array.isArray(data.items)) throw Error(INVALID);
+    const result = [];
+    for (const row of data.items) {
+      const id = row?.message_id, chatId = row?.chat_id;
+      if (!requested.has(id) || typeof chatId !== 'string' || !/^oc_[\w-]{1,256}$/.test(chatId)) continue;
+      if (row.deleted || ['system', 'recalled', 'deleted'].includes(String(row.msg_type).toLowerCase())) {
+        result.push({id, chatId, skip: true});
+        continue;
+      }
+      // An ordinary quote has a parent but no thread. A thread starter has no parent.
+      const reply = !!row.thread_id && [row.parent_id, row.root_id].some(parent =>
+        typeof parent === 'string' && parent.length > 0 && parent !== id);
+      result.push({id, chatId, reply});
+    }
+    return result;
+  }
+
+  async notificationTopicChat(chatId) {
+    if (typeof chatId !== 'string' || !/^oc_[\w-]{1,256}$/.test(chatId)) throw Error(INVALID);
+    const chat = await this.#request(['im', 'chats', 'get', '--params', '-'], JSON.stringify({chat_id: chatId}));
+    if (chat.chat_id !== undefined && chat.chat_id !== chatId) throw Error(INVALID);
+    if (chat.chat_mode === 'topic') return true;
+    if (chat.chat_mode === 'group' && ['chat', 'thread'].includes(chat.group_message_type)) {
+      return chat.group_message_type === 'thread';
+    }
+    throw Error(INCOMPLETE);
+  }
+
   async notificationNames(chatIds) {
     return this.#request(['api', 'POST', '/open-apis/im/v1/chats/batch_query', '--data', '-'],
       JSON.stringify({ chat_ids: chatIds }));

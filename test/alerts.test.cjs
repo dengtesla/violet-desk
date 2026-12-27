@@ -21,13 +21,15 @@ function item(n, chatId = A, overrides = {}) {
 
 function fixture(config = { mode: 'all' }) {
   let now = START;
-  const emitted = [], searches = [], checks = [], lookups = [];
+  const emitted = [], searches = [], checks = [], lookups = [], chats = new Map();
   const api = {
     notificationUser: async () => 'ou_self',
     notificationSearch: async params => { searches.push(params); return { items: [] }; },
     unmuted: async (ids, strict) => { checks.push({ ids, strict }); return new Set(ids); },
     notificationChats: async () => ({ chats: [{ chatId: A, name: '星灯' }] }),
     notificationNames: async ids => { lookups.push(ids); return { items: [] }; },
+    notificationGroupMeta: async ids => ids.map(id => ({id, chatId: chats.get(id), reply: false})),
+    notificationTopicChat: async () => false,
   };
   const alerts = new Alerts(api, config, rows => emitted.push(structuredClone(rows)), () => now);
   const at = elapsed => { now = START + elapsed; };
@@ -36,6 +38,9 @@ function fixture(config = { mode: 'all' }) {
       searches.push(params);
       const response = responses.shift();
       if (response instanceof Error) throw response;
+      for (const row of response?.items || []) {
+        if(row?.meta_data) chats.set(row.meta_data.message_id, row.meta_data.chat_id);
+      }
       return response;
     };
   };
@@ -47,6 +52,95 @@ function deferred() {
   const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
   return { promise, resolve, reject };
 }
+
+test('folded replies are silent, including repeats, while visible messages keep the correct counts', async () => {
+  for (const config of [{ mode: 'all' }, { mode: 'selected', selected: [A, B, C] }]) {
+    const { api, alerts, emitted, pages, at } = fixture(config);
+    const threads = [item(1,B), item(2,B), item(3,B)];
+    const next = [...threads, item(16,A), item(17,B), item(18,C), item(19,C), item(20,B)];
+    pages({items: threads}, {items: next}, {items: next});
+    const lookups = [], metadata = [];
+    api.notificationGroupMeta = async ids => {
+      metadata.push(ids);
+      return ids.map(id => ({id, chatId: ['om_18','om_19'].includes(id) ? C : B, reply:id!=='om_17'}));
+    };
+    api.notificationTopicChat = async id => { lookups.push(id); return id===C; };
+    at(15000); await alerts.poll();
+    assert.deepEqual(emitted, []);
+    at(30000); await alerts.poll();
+    at(45000); await alerts.poll();
+    assert.deepEqual(emitted.map(rows=>rows.map(r=>[r.chatId,r.count])), [[[C,2],[B,1],[A,1]]]);
+    assert.deepEqual(lookups,[B,C,B]);
+    assert.deepEqual(metadata,[['om_1','om_2','om_3'],['om_17','om_18','om_19','om_20']]);
+  }
+});
+
+test('group checks skip muted chats, limit batches, and reject mismatched or missing metadata', async () => {
+  const { api, alerts, emitted, pages, at } = fixture();
+  const chunks=[];
+  api.unmuted = async () => new Set([B]);
+  api.notificationGroupMeta = async ids => {
+    chunks.push(ids.length);
+    return ids.filter(id=>id!=='om_2').map(id=>({id,chatId:id==='om_1'?C:B,reply:false}));
+  };
+  pages({items:[...Array.from({length:52},(_,i)=>item(i+1,B)),item(53,C)]});
+  at(60000); await alerts.poll();
+  assert.deepEqual(chunks,[50,2]);
+  assert.deepEqual(emitted[0].map(r=>[r.chatId,r.count]),[[B,50]]);
+});
+
+test('a partial group lookup retries missing messages without replaying deleted or visible ones', async () => {
+  const { api, alerts, emitted, pages, at } = fixture();
+  const page={items:[item(1,B),item(2,B),item(3,B)]};
+  pages(page,page,page);
+  const requests=[];
+  api.notificationGroupMeta=async ids=>{
+    requests.push(ids);
+    return requests.length===1
+      ? [{id:'om_1',chatId:B,skip:true},{id:'om_3',chatId:B,reply:false}]
+      : [{id:'om_2',chatId:B,reply:false}];
+  };
+  at(15000); await alerts.poll();
+  assert.ok(alerts.state().error);
+  at(30000); await alerts.poll();
+  at(45000); await alerts.poll();
+  assert.deepEqual(requests,[['om_1','om_2','om_3'],['om_2']]);
+  assert.deepEqual(emitted.map(rows=>rows.map(r=>[r.chatId,r.count])),[[[B,1]],[[B,1]]]);
+  assert.equal(alerts.state().error,'');
+});
+
+test('an unavailable thread check never fabricates an alert or blocks direct chats, and retries only unresolved hits', async () => {
+  const { api, alerts, emitted, pages, at } = fixture();
+  const page={items:[item(1,A),item(2,B),item(3,B)]};
+  pages(page,page,page);
+  const requests=[];
+  api.notificationGroupMeta=async ids=>{
+    requests.push(ids);
+    if(requests.length===1)throw Error(secret);
+    return ids.map(id=>({id,chatId:B,reply:id==='om_3'}));
+  };
+  api.notificationTopicChat=async()=>{throw Error(secret);};
+  at(15000);await alerts.poll();
+  assert.ok(alerts.state().error && !alerts.state().error.includes(secret));
+  at(30000);await alerts.poll();
+  api.notificationTopicChat=async()=>false;
+  at(45000);await alerts.poll();
+  assert.deepEqual(emitted.map(rows=>rows.map(r=>[r.chatId,r.count])),[[[A,1]],[[B,1]]]);
+  assert.deepEqual(requests,[['om_2','om_3'],['om_2','om_3'],['om_3']]);
+  assert.equal(alerts.state().error,'');
+});
+
+test('disabling alerts while a topic lookup is pending drops its result', async () => {
+  const { api, alerts, emitted, pages, at } = fixture();
+  const pending=deferred(),entered=deferred();
+  api.notificationGroupMeta=async()=>[{id:'om_1',chatId:B,reply:true}];
+  api.notificationTopicChat=async()=>{entered.resolve();return pending.promise;};
+  at(15000);pages({items:[item(1,B)]});
+  const run=alerts.poll();await entered.promise;
+  alerts.configure({mode:'off'});pending.resolve(true);await run;
+  assert.deepEqual(emitted,[]);
+  assert.equal(alerts.state().synced,0);
+});
 
 test('defaults to bound-only and fails closed on invalid or empty selections', () => {
   assert.deepEqual(alertSettings(), { mode: 'bound', selected: [], click: 'direct' });

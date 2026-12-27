@@ -27,8 +27,15 @@ class Demo {
   async notificationUser(){return 'ou_me';}
   async unmuted(ids){return new Set(ids.filter(id=>id!=='oc_silent'));}
   async notificationNames(){return {items:[{chat_id:'oc_books',name:'周末读书会'}]};}
+  async notificationGroupMeta(ids){
+    return this.mail.filter(row=>ids.includes('om_'+row.id)).map(row=>({
+      id:'om_'+row.id,chatId:row.chatId,reply:!!row.inThread
+    }));
+  }
+  async notificationTopicChat(id){return id==='oc_topics';}
   async notificationSearch(){
     const items=this.mail.map(row=>({meta_data:{chat_id:row.chatId,message_id:'om_'+row.id,
+      is_p2p_chat:['oc_local','oc_stars','oc_lin'].includes(row.chatId),
       from_id:row.role==='me'?'ou_me':'ou_bot',create_time:new Date(row.createdAt).toISOString()}}));
     return {items,has_more:false};
   }

@@ -154,3 +154,98 @@ test('alert search and name errors cannot leak raw failure text or use a bot ide
   await assert.rejects(api.notificationNames(['oc_group']), err =>
     /本人身份/.test(err.message) && !err.message.includes('fixture-private'));
 });
+
+test('group alert metadata distinguishes folded replies from roots and ordinary quotes', async () => {
+  const message = (message_id, fields = {}) => ({
+    message_id, chat_id: 'oc_group', deleted: false, msg_type: 'text',
+    body: { content: 'fixture-private' }, sender: { id: 'ou_example' }, ...fields,
+  });
+  const ids = ['om_top', 'om_parent', 'om_child', 'om_quote', 'om_self', 'om_empty',
+    'om_deleted', 'om_system', 'om_badchat', 'om_recalled'];
+  const { api, calls } = fixture({ items: [
+    message('om_top', { thread_id: 'omt_topic' }),
+    message('om_parent', { thread_id: 'omt_topic', parent_id: 'om_top' }),
+    message('om_child', { thread_id: 'omt_topic', root_id: 'om_top', parent_id: 'om_child' }),
+    message('om_quote', { parent_id: 'om_top', root_id: 'om_top', thread_id: '' }),
+    message('om_self', { thread_id: 'omt_topic', parent_id: 'om_self', root_id: 'om_self' }),
+    message('om_empty', { thread_id: 'omt_topic', root_id: '', parent_id: null }),
+    message('om_deleted', { deleted: true }),
+    message('om_system', { msg_type: 'system' }),
+    message('om_recalled', { msg_type: 'RECALLED' }),
+    message('om_badchat', { chat_id: '../invalid' }),
+    message('om_extra'), null,
+  ] });
+  assert.deepEqual(await api.notificationGroupMeta(ids), [
+    { id: 'om_top', chatId: 'oc_group', reply: false },
+    { id: 'om_parent', chatId: 'oc_group', reply: true },
+    { id: 'om_child', chatId: 'oc_group', reply: true },
+    { id: 'om_quote', chatId: 'oc_group', reply: false },
+    { id: 'om_self', chatId: 'oc_group', reply: false },
+    { id: 'om_empty', chatId: 'oc_group', reply: false },
+    { id: 'om_deleted', chatId: 'oc_group', skip: true },
+    { id: 'om_system', chatId: 'oc_group', skip: true },
+    { id: 'om_recalled', chatId: 'oc_group', skip: true },
+  ]);
+  const { args, input } = calls[0];
+  const projection = args[8];
+  assert.deepEqual(args, ['--profile', 'fixture', 'api', 'GET', '/open-apis/im/v1/messages/mget',
+    '--params', '-', '--jq', projection, '--as', 'user', '--format', 'json']);
+  for (const field of ['message_id', 'chat_id', 'thread_id', 'parent_id', 'root_id', 'deleted', 'msg_type']) {
+    assert.ok(projection.includes(field));
+  }
+  assert.doesNotMatch(projection, /body|content|sender|mentions|fixture-private|om_top/);
+  assert.deepEqual(JSON.parse(input), { message_ids: ids });
+  await assert.rejects(api.history('oc_group'), /选择/);
+  await assert.rejects(api.send('oc_group', 'test'), /选择/);
+  assert.equal(calls.length, 1);
+});
+
+test('group metadata validates the entire batch before any CLI request', async () => {
+  const { api, calls } = fixture({ raw: { code: 0, stdout: '{"items":[]}' } }, { items: [] });
+  const ids = Array.from({ length: 50 }, (_, n) => 'om_item' + n);
+  assert.deepEqual(await api.notificationGroupMeta([]), []);
+  for (const invalid of [null, 'om_item', [...ids, 'om_more'], ['om_ok', '../invalid'], ['om_'], [null]]) {
+    await assert.rejects(api.notificationGroupMeta(invalid));
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await api.notificationGroupMeta([ids[0]]), []);
+  assert.deepEqual(await api.notificationGroupMeta(ids), []);
+  assert.deepEqual(calls.map(c => JSON.parse(c.input).message_ids), [[ids[0]], ids]);
+});
+
+test('topic lookup accepts both topic representations, rejects ambiguous modes and uses stdin', async () => {
+  const { api, calls } = fixture(
+    { chat_mode: 'topic' },
+    { ...group, group_message_type: 'thread' },
+    { ...group, group_message_type: 'chat', description: 'fixture-private' },
+    { ...group, group_message_type: 'unknown' }, { chat_mode: 'p2p' }, {},
+    { chat_id: 'oc_other', chat_mode: 'topic' });
+  await assert.rejects(api.notificationTopicChat('../invalid'));
+  assert.equal(calls.length, 0);
+  for (const result of [true, true, false]) {
+    assert.equal(await api.notificationTopicChat('oc_group'), result);
+  }
+  for (let i = 0; i < 4; i++) await assert.rejects(api.notificationTopicChat('oc_group'));
+  assert.equal(calls.length, 7);
+  for (const { args, input } of calls) {
+    assert.deepEqual(args, ['--profile', 'fixture', 'im', 'chats', 'get', '--params', '-',
+      '--as', 'user', '--format', 'json']);
+    assert.deepEqual(JSON.parse(input), { chat_id: 'oc_group' });
+  }
+});
+
+test('group alert checks reject bot credentials, malformed payloads and private CLI errors', async () => {
+  for (const lookup of [api => api.notificationGroupMeta(['om_top']), api => api.notificationTopicChat('oc_group')]) {
+    const { api } = fixture(
+      { raw: { code: 0, stdout: JSON.stringify({ ok: true, identity: 'bot', data: { chat_mode: 'topic', items: [] } }) } },
+      { raw: { code: 1, stderr: JSON.stringify({ error: { message: 'fixture-private' } }) } },
+      new Error('fixture-private oc_group om_top'), { items: 'fixture-private' });
+    await assert.rejects(lookup(api), /本人身份/);
+    for (let i = 0; i < 3; i++) {
+      await assert.rejects(lookup(api), error => {
+        assert.doesNotMatch(error.message, /fixture-private|oc_group|om_top/);
+        return true;
+      });
+    }
+  }
+});

@@ -449,6 +449,13 @@ async function check(){
   await delay(230);
   assert.equal(alerts.prefs.mode,'selected');
   assert.equal(alerts.prefs.selected.length,2);
+  for(let n=0;n<3;n++){
+    model.api.answer('oc_books');
+    model.api.mail.at(-1).inThread=true;
+  }
+  await alerts.poll();
+  assert.equal(popup.rows.length,0);
+  assert.equal(popup.win.isVisible(),false);
   for(const id of ['oc_books','oc_books','oc_lin','oc_local'])model.api.answer(id);
   await alerts.poll();await alerts.poll();
   assert.equal(popup.rows.length,2);

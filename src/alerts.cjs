@@ -57,6 +57,37 @@ function summary(row,self,floor,end,selected){
   return {id,chatId,time,direct:m.is_p2p_chat===true};
 }
 
+// Check only new, unmuted group hits. Keep failures retryable within the
+// existing search overlap without blocking private messages or other groups.
+async function groupVisibility(api,records,current){
+  const visible=new Set(),retry=new Set(),topics=new Map();
+  for(const batch of batches(records,50)){
+    if(!current())break;
+    let meta;
+    try{
+      meta=await api.notificationGroupMeta(batch.map(r=>r.id));
+    }catch{
+      for(const item of batch)retry.add(item.id);
+      continue;
+    }
+    for(const item of batch){
+      if(!current())break;
+      const matches=meta.filter(m=>m.id===item.id);
+      // The search index can see a new message before a batch read returns it.
+      if(!matches.length){retry.add(item.id);continue;}
+      if(matches.length!==1||matches[0].chatId!==item.chatId||matches[0].skip)continue;
+      if(!matches[0].reply){visible.add(item.id);continue;}
+      if(!topics.has(item.chatId)){
+        try{topics.set(item.chatId,await api.notificationTopicChat(item.chatId));}
+        catch{topics.set(item.chatId,null);}
+      }
+      if(topics.get(item.chatId)===true)visible.add(item.id);
+      else if(topics.get(item.chatId)===null)retry.add(item.id);
+    }
+  }
+  return {visible,retry};
+}
+
 class Alerts {
   constructor(api,config,emit,clock=Date.now){
     this.api=api;this.emit=emit;this.clock=clock;this.generation=0;
@@ -128,16 +159,21 @@ class Alerts {
           pages.add(token);
         }while(token);
       }
+      const chatIds=[...new Set([...fresh.values()].map(item=>item.chatId))];
+      const allowed=chatIds.length?await this.api.unmuted(chatIds,true):new Set();
+      if(!current())return;
+      const candidates=[...fresh.values()].filter(item=>allowed.has(item.chatId));
+      const {visible,retry}=await groupVisibility(this.api,candidates.filter(item=>!item.direct),current);
+      if(!current())return;
       const grouped=new Map();
-      for(const item of fresh.values()){
+      for(const item of candidates){
+        if(!item.direct&&!visible.has(item.id))continue;
         const {chatId,time,direct}=item;
         const row=grouped.get(chatId)||{chatId,count:0,time:0,direct};
         row.count++;row.time=Math.max(time,row.time);
         grouped.set(chatId,row);
       }
-      const allowed=grouped.size?await this.api.unmuted([...grouped.keys()],true):new Set();
-      if(!current())return;
-      const rows=[...grouped.values()].filter(row=>allowed.has(row.chatId)).sort((a,b)=>b.time-a.time);
+      const rows=[...grouped.values()].sort((a,b)=>b.time-a.time);
       const names=new Map();
       if(rows.length){
         // Recent P2P display names are available in the directory, while
@@ -157,9 +193,9 @@ class Alerts {
         }
       }
       this.cursor=this.synced=end;
-      this.failures=0;this.error='';
+      this.failures=0;this.error=retry.size?'部分群消息暂时无法核对，将在下轮重试。':'';
       for(const [id,time] of this.seen)if(time<end-overlap-2000)this.seen.delete(id);
-      for(const item of fresh.values())this.seen.set(item.id,item.time);
+      for(const item of fresh.values())if(!retry.has(item.id))this.seen.set(item.id,item.time);
       if(rows.length)this.emit(rows.map(({chatId,direct,count})=>({
         chatId,count,name:names.get(chatId)||(direct?'飞书单聊':'飞书群聊')
       })));
