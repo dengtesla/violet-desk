@@ -1,6 +1,18 @@
 /* 12px outer padding, 2px border, 40px header, 26px character note, 3px progress bar and 44px per conversation. */
 html, body { background:transparent; width:100%; height:100%; }
 body { padding:4px 6px 8px; }
+body.opaque { padding:0; background:var(--white); }
+body.opaque #toast {
+  height:100%;
+  border-radius:6px;
+  box-shadow:none;
+  display:flex;
+  flex-direction:column;
+  animation:none;
+}
+.opaque header { height:46px; }
+.opaque #note { height:32px; line-height:32px; }
+.opaque .progress-track { margin-top:auto; }
 #toast {
   position:relative;
   background:var(--white);
@@ -18,6 +30,7 @@ body { padding:4px 6px 8px; }
   border-radius:12px;
   box-shadow:3px 4px 0 rgba(22,40,32,.22);
 }
+#toast.single { cursor:pointer; }
 #toast[data-kind=bound] header {
   background:linear-gradient(112deg,color-mix(in srgb,var(--accent) 18%,var(--pale)),var(--pale) 88%);
 }

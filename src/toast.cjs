@@ -1,15 +1,18 @@
 'use strict';
 const {BrowserWindow,screen}=require('electron');
 const path=require('node:path');
-const {fitBounds}=require('./window-utils.cjs');
+const {toastBounds}=require('./window-utils.cjs');
 const {validChat}=require('./alerts.cjs');
 
 class Toast {
-  constructor(pet,themeInfo,onOpen,onSettings){
+  constructor(pet,themeInfo,onOpen,onSettings,panel){
+    this.panel=panel;
     this.pet=pet;this.themeInfo=themeInfo;this.onOpen=onOpen;this.onSettings=onSettings;
     this.rows=[];this.seq=0;this.clickMode='direct';this.pulse=0;
-    this.win=new BrowserWindow({show:false,frame:false,transparent:true,hasShadow:false,
-      backgroundColor:'#00000000',width:316,height:124,focusable:false,skipTaskbar:true,
+    // An opaque Windows hit surface avoids clicks passing through the layered overlay.
+    this.opaque=process.platform==='win32';
+    this.win=new BrowserWindow({show:false,frame:false,transparent:!this.opaque,hasShadow:this.opaque,
+      backgroundColor:this.opaque?'#fffdf8':'#00000000',width:316,height:124,acceptFirstMouse:true,skipTaskbar:true,
       resizable:false,maximizable:false,minimizable:false,fullscreenable:false,alwaysOnTop:true,
       webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,
         sandbox:true,nodeIntegration:false,devTools:false,spellcheck:false}});
@@ -17,7 +20,7 @@ class Toast {
     this.win.webContents.on('will-navigate',e=>e.preventDefault());
     this.win.on('close',e=>{if(!this.quitting){e.preventDefault();this.clear();}});
   }
-  load(){return this.win.loadFile(path.join(__dirname,'../ui/toast.html'));}
+  load(){return this.win.loadFile(path.join(__dirname,'../ui/toast.html'),{hash:this.opaque?'opaque':''});}
   #style(){
     const info=this.themeInfo();
     return typeof info==='string'?{palette:info,character:info.startsWith('ember')?'ember':'violet'}:info;
@@ -60,11 +63,8 @@ class Toast {
   position(){
     if(!this.rows.length)return;
     const b=this.pet.getBounds(),area=screen.getDisplayMatching(b).workArea;
-    const width=316,height=84+44*Math.min(3,this.rows.length);
-    const x=b.x+(b.width-width)/2,y=b.y+58-height;
-    const bounds=y>=area.y?{x,y,width,height}:
-      {x:b.x+b.width+width<=area.x+area.width?b.x+b.width-10:b.x-width+10,y:b.y,width,height};
-    this.win.setBounds(fitBounds(bounds,area));
+    const panel=this.panel?.isVisible()?this.panel.getBounds():null;
+    this.win.setBounds(toastBounds(b,area,this.rows.length,panel));
   }
   render(){
     if(!this.rows.length)return this.clear();
@@ -84,12 +84,15 @@ class Toast {
       duration,
       rows,
     });
-    if(!this.win.isVisible())this.win.showInactive();
+    if(!this.win.isVisible()){
+      this.win.setAlwaysOnTop(true,'pop-up-menu');
+      this.win.showInactive();
+    }
     this.timeout();
   }
   timeout(){
     clearTimeout(this.timer);
-    if(!this.hold&&this.rows.length)this.timer=setTimeout(()=>{
+    if(!this.hold&&this.rows.length&&!this.rows.some(r=>r.opening))this.timer=setTimeout(()=>{
       this.rows.splice(0,3);this.render();
     },this.sample?6000:9000);
   }
@@ -99,10 +102,20 @@ class Toast {
     if(kind==='hold'||kind==='release'){this.hold=kind==='hold';this.timeout();}
     if(kind==='open'&&!this.sample&&this.clickMode!=='none'){
       const item=this.rows.slice(0,3).find(r=>r.key===key);
-      if(!item||!validChat(item.chatId))return;
-      this.rows=this.rows.filter(row=>row!==item);
+      if(!item||item.opening||!validChat(item.chatId))return;
+      const count=item.count;
+      item.opening=true;
+      clearTimeout(this.timer);
+      try{
+        await this.onOpen(item.chatId,this.clickMode);
+      }finally{
+        item.opening=false;
+        if(this.rows.includes(item))this.timeout();
+      }
+      if(!this.rows.includes(item))return;
+      item.count-=count;
+      if(!item.count)this.rows=this.rows.filter(row=>row!==item);
       this.hold=false;this.render();
-      await this.onOpen(item.chatId,this.clickMode);
     }
   }
   quit(){this.quitting=true;clearTimeout(this.timer);}

@@ -27,6 +27,23 @@ function fitBounds(bounds, area) {
   };
 }
 
+// Transparent parts of a topmost window can still intercept a native click.
+// Prefer the space above the pet, then either side, then the space below it.
+function toastBounds(pet, area, rows, panel) {
+  const width = 316, height = 84 + 44 * clamp(rows, 1, 3), gap = 6;
+  const x = pet.x + (pet.width - width) / 2;
+  const options = [
+    { x, y: pet.y - height - gap },
+    { x: pet.x + pet.width + gap, y: pet.y },
+    { x: pet.x - width - gap, y: pet.y },
+    { x, y: pet.y + pet.height + gap },
+  ].map(point => fitBounds({ ...point, width, height }, area));
+  const overlap = (a, b) => b ?
+    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)) : 0;
+  return options.sort((a, b) => overlap(a, pet) - overlap(b, pet) || overlap(a, panel) - overlap(b, panel))[0];
+}
+
 function capturePlacement(bounds, area) {
   if (!validArea(bounds) || !validArea(area)) return null;
   const fitted = fitBounds(bounds, area);
@@ -53,4 +70,4 @@ function restorePlacement(raw, size, areas, primary) {
     y: area.y + saved.bottom * area.height - size.height }, area);
 }
 
-module.exports = { clamp, normalizePlacement, fitBounds, capturePlacement, defaultBounds, restorePlacement };
+module.exports = { clamp, normalizePlacement, fitBounds, capturePlacement, defaultBounds, restorePlacement, toastBounds };

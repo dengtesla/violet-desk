@@ -69,7 +69,7 @@ async function openFeishuChat(id){
   if(!validChat(id))return;
   const query='applink.feishu.cn/client/chat/open?openChatId='+encodeURIComponent(id);
   // Prefer native desktop protocol to jump straight into Feishu without opening a browser tab.
-  for(const url of ['x-feishu://'+query,'feishu://'+query,'https://'+query]){
+  for(const url of ['feishu://'+query,'https://'+query]){
     try{await shell.openExternal(url);return;}catch{}
   }
   throw Error('无法打开飞书。');
@@ -305,6 +305,8 @@ app.on('second-instance',()=>show('chat'));
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function check(){
   const assert=require('node:assert/strict');
+  // CI and a live desk can occlude the demo. Keep only these test windows rendering.
+  for(const w of [panel,pet,popup.win])w.webContents.setBackgroundThrottling(false);
   const out=path.join(process.cwd(),'out','previews');
   fs.mkdirSync(out,{recursive:true});
   const script=s=>panel.webContents.executeJavaScript(s);
@@ -412,6 +414,8 @@ async function check(){
   const time=Date.now();
   model.api.mail.push({id:'sample',chatId:model.chat.chatId,text:'图片',image:true,role:'bot',createdAt:time,updatedAt:time});
   await model.poll();
+  // The preview loader observes visible rows. Reveal the new image after resizing the composer.
+  await script("goBottom()");
   for(let n=0;n<40;n++){
     if(await script("!!document.querySelector('.media.loaded')"))break;
     await delay(120);
@@ -451,6 +455,9 @@ async function check(){
   assert.equal(popup.rows.find(r=>r.chatId==='oc_books').count,2);
   await shot(popup.win,'alert-toast');
   assert.ok(await popup.win.webContents.executeJavaScript("document.querySelectorAll('#rows button.row').length===2"));
+  const card=s=>popup.win.webContents.executeJavaScript(s);
+  await card("document.getElementById('heading').click()");
+  await delay(100);assert.equal(popup.rows.length,2);
   await popup.win.webContents.executeJavaScript("document.querySelector('#rows button.row').click()");
   await delay(160);assert.equal(popup.rows.length,1);
   assert.equal(model.prefs.binding,recipient);
@@ -464,6 +471,8 @@ async function check(){
   await alerts.poll();push();
   assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');
   assert.ok(await popup.win.webContents.executeJavaScript("document.querySelectorAll('#rows button.row').length===0 && document.querySelectorAll('#rows .row.readonly').length===1"));
+  await card("document.getElementById('note').click()");
+  await delay(100);assert.equal(popup.rows.length,1);
   show('alerts');
   await shot(panel,'all-alerts');
   // Keep an existing popup and mail arriving before the next poll when only click behavior changes.
@@ -478,7 +487,7 @@ async function check(){
   assert.deepEqual(popup.rows.map(row=>row.chatId),['oc_local','oc_books']);
   show('alerts');await delay(150);
   await script("$('alertsClick').value='feishu';$('alertsClick').dispatchEvent(new Event('change'));$('recipient').value='oc_stars'");
-  await popup.action('open',popup.rows[0].key);
+  await card("document.querySelector('#rows button.row .name').click()");
   await delay(150);
   assert.ok(await script("!$('chat').hidden"));
   show('alerts');await delay(150);
@@ -495,6 +504,27 @@ async function check(){
   hide();
   await popup.action('open',oldKey);
   assert.equal(panel.isVisible(),false);
+  // Exercise the native event path on a single alert, including error recovery.
+  popup.clear();
+  popup.show([{chatId:model.chat.chatId,name:'演示对话',count:1,bound:true}]);
+  await delay(300);
+  const pb=pet.getBounds(),tb=popup.win.getBounds();
+  assert.ok(tb.y+tb.height<=pb.y||tb.y>=pb.y+pb.height||tb.x+tb.width<=pb.x||tb.x>=pb.x+pb.width);
+  const open=popup.onOpen;
+  popup.onOpen=async()=>{throw Error('simulated unavailable client');};
+  await card("document.getElementById('note').click()");
+  await delay(160);
+  assert.equal(popup.rows.length,1);
+  assert.ok(await card("document.getElementById('note').textContent.includes('重试')"));
+  popup.onOpen=open;
+  await shot(popup.win,'alert-retry');
+  popup.win.focus();await delay(120);
+  for(const type of ['mouseDown','mouseUp']){
+    popup.win.webContents.sendInputEvent({type,button:'left',clickCount:1,x:80,y:24});
+  }
+  await delay(200);
+  assert.equal(popup.rows.length,0);
+  assert.equal(panel.isVisible(),true);
   show('alerts');await delay(150);
   await script("$('alertsEnabled').click();$('apply').click()");
   await delay(300);
@@ -502,6 +532,8 @@ async function check(){
   show('alerts');await delay(180);
   await script("$('alertTry').click()");
   await shot(popup.win,'alert-preview');assert.ok(popup.sample);
+  await card("document.getElementById('heading').click()");
+  await delay(100);assert.equal(popup.win.isVisible(),true);
   await popup.win.webContents.executeJavaScript("document.getElementById('close').click()");
   await delay(180);assert.equal(popup.win.isVisible(),false);
   powerMonitor.emit('lock-screen');powerMonitor.emit('suspend');powerMonitor.emit('resume');
@@ -528,7 +560,7 @@ async function boot(){
       if(target==='panel')show('alertChat');
       else if(target==='feishu'&&!demo)return openFeishuChat(id);
     },
-    ()=>show('alerts'));
+    ()=>show('alerts'),panel);
   if(!pictures.portrait && model.prefs.skins.violet==='custom')model.prefs.skins.violet=2;
   const icon=nativeImage.createFromPath(asset('tray.png'));
   if(!icon.isEmpty()){
