@@ -6,7 +6,7 @@ const {Feishu}=require('./feishu.cjs');
 const {Demo}=require('./demo.cjs');
 const {configured,pair}=require('./pair.cjs');
 const {Pictures}=require('./pictures.cjs');
-const {Alerts,alertSettings,validChat}=require('./alerts.cjs');
+const {Alerts,alertSettings,validChat,sameAlertScope,alertTarget}=require('./alerts.cjs');
 const {Toast}=require('./toast.cjs');
 const {capturePlacement,restorePlacement,fitBounds}=require('./window-utils.cjs');
 const demo=process.argv.includes('--demo'),smoke=demo&&process.argv.includes('--smoke');
@@ -77,6 +77,7 @@ async function openFeishuChat(id){
 function canAlert(){return !paused&&!locked&&!auth&&!quitting&&!needsPair;}
 function notify(rows){
   if(!canAlert()||alerts.prefs.mode==='off')return;
+  if(alerts.prefs.mode==='bound'&&(!model.ready||rows[0]?.chatId!==model.chat?.chatId))return;
   let hasBound=false;
   const enriched=rows.map(r=>{
     const bound=r.chatId===model.chat?.chatId;
@@ -256,12 +257,14 @@ ipcMain.handle('desk',async(e,op,...args)=>{
           throw Error('请从飞书会话列表中选择提醒对象。');
         const oldBinding=model.prefs.binding;
         if(args[0])await model.apply(args[0]);
+        const previous=alerts.prefs;
         if(next){
-          const previous=alerts.prefs;
           alerts.prefs=next;
           try{save(model.prefs);}catch(e){alerts.prefs=previous;throw e;}
         }
-        if(next||(oldBinding!==model.prefs.binding&&alerts.prefs.mode==='bound'))restartAlerts();
+        const rebound=oldBinding!==model.prefs.binding;
+        if(!sameAlertScope(previous,alerts.prefs)||(rebound&&alerts.prefs.mode==='bound'))restartAlerts();
+        else if(rebound||previous.click!==alerts.prefs.click)popup.refreshSettings(alerts.prefs.click,model.chat?.chatId);
         panelPreview=null;
         setPin();place();schedule();push();break;
       }
@@ -403,6 +406,9 @@ async function check(){
   await delay(670);await model.poll();assert.equal(model.messages.length,2);
   assert.ok(await script("!!document.querySelector('#list code') && !!document.querySelector('#list strong')"));
   await shot(panel,'chat');
+  await script("$('text').value='line\\n'.repeat(8);$('text').dispatchEvent(new Event('input'));$('bottom').hidden=false");
+  assert.ok(await script("$('text').offsetHeight>=120 && $('bottom').getBoundingClientRect().bottom<=$('composer').getBoundingClientRect().top"));
+  await script("$('text').value='';$('text').dispatchEvent(new Event('input'));$('bottom').hidden=true");
   const time=Date.now();
   model.api.mail.push({id:'sample',chatId:model.chat.chatId,text:'图片',image:true,role:'bot',createdAt:time,updatedAt:time});
   await model.poll();
@@ -460,6 +466,36 @@ async function check(){
   assert.ok(await popup.win.webContents.executeJavaScript("document.querySelectorAll('#rows button.row').length===0 && document.querySelectorAll('#rows .row.readonly').length===1"));
   show('alerts');
   await shot(panel,'all-alerts');
+  // Keep an existing popup and mail arriving before the next poll when only click behavior changes.
+  const generation=alerts.generation;
+  model.api.answer('oc_books');
+  await delay(50);
+  await script("$('alertsClick').value='direct';$('alertsClick').dispatchEvent(new Event('change'));$('apply').click()");
+  await delay(200);
+  assert.equal(alerts.generation,generation);
+  assert.equal(popup.clickMode,'direct');
+  await alerts.poll();
+  assert.deepEqual(popup.rows.map(row=>row.chatId),['oc_local','oc_books']);
+  show('alerts');await delay(150);
+  await script("$('alertsClick').value='feishu';$('alertsClick').dispatchEvent(new Event('change'));$('recipient').value='oc_stars'");
+  await popup.action('open',popup.rows[0].key);
+  await delay(150);
+  assert.ok(await script("!$('chat').hidden"));
+  show('alerts');await delay(150);
+  assert.ok(await script("$('alertsClick').value==='feishu' && $('recipient').value==='oc_stars'"));
+  await script("$('back').click()");
+  assert.equal(model.prefs.binding,recipient);
+  model.api.answer('oc_local');await alerts.poll();
+  const oldKey=popup.rows.find(row=>row.chatId===recipient).key;
+  show('settings');await delay(150);
+  await script("$('recipient').value='oc_stars';$('apply').click()");
+  await delay(200);
+  assert.equal(model.chat.chatId,'oc_stars');
+  assert.equal(popup.rows.find(row=>row.key===oldKey).bound,false);
+  hide();
+  await popup.action('open',oldKey);
+  assert.equal(panel.isVisible(),false);
+  show('alerts');await delay(150);
   await script("$('alertsEnabled').click();$('apply').click()");
   await delay(300);
   assert.equal(alerts.prefs.mode,'off');assert.equal(popup.win.isVisible(),false);
@@ -486,10 +522,11 @@ async function boot(){
   pet=create('pet',petSize());panel=create('panel',panelBox());
   pictures=new Pictures(model,panel,demo);
   popup=new Toast(pet,()=>({palette:model.prefs.character+model.prefs.skins[model.prefs.character],character:model.prefs.character}),
-    (id,{bound,clickMode}={})=>{
-      if(!canAlert()||clickMode==='none')return;
-      if(bound&&clickMode==='direct'){show('chat');return;}
-      if(!demo)return openFeishuChat(id);
+    (id,clickMode)=>{
+      if(!canAlert())return;
+      const target=alertTarget(id,clickMode,model);
+      if(target==='panel')show('alertChat');
+      else if(target==='feishu'&&!demo)return openFeishuChat(id);
     },
     ()=>show('alerts'));
   if(!pictures.portrait && model.prefs.skins.violet==='custom')model.prefs.skins.violet=2;

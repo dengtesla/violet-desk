@@ -2,6 +2,7 @@
 let state, draft, currentId='', previous='', toastTimer, submitting=false, whisperCursor=0;
 let alertDraft, savedAlerts, alertDirectory, lastMode='all', saving=false, alertAuth=false;
 const drafts=new Map();
+let parkedDraft=null;
 const photos=new IntersectionObserver(entries=>{
   for(const e of entries)if(e.isIntersecting){
     photos.unobserve(e.target);
@@ -391,7 +392,7 @@ function showAlertRows(){
     dir.error?'会话未加载完整':matches.length?(query?'找到 ':'已载入 ')+matches.length+' 个会话':
     query?'没有匹配的会话':dir.loaded?'暂无可选会话':'';
 }
-function pickerVisible(){return alertDraft?.mode==='selected'&&!$('alerts').hidden;}
+function pickerVisible(){return !!draft&&alertDraft?.mode==='selected'&&!$('alerts').hidden;}
 async function loadAlertPage(manual=false){
   const dir=alertDirectory;
   if(!pickerVisible()||dir.busy||dir.error&&!manual)return;
@@ -447,6 +448,11 @@ function paint(){
 }
 function preferences(tab){
   if(!state)return;
+  if(parkedDraft){
+    draft=parkedDraft;parkedDraft=null;
+    if($('recipient').dataset.ids!==JSON.stringify(state.bots))fillLists();
+    desk.previewPanel({panelSize:draft.panelSize,panelOpacity:draft.panelOpacity}).catch(()=>{});
+  }
   if(!draft){draft=structuredClone(state.prefs);beginAlerts();fillLists();}
   $('chat').hidden=true;$('preferences').hidden=false;
   for(const page of ['Look','Account','Alerts']){
@@ -459,11 +465,16 @@ function preferences(tab){
   paint();
   if(state.custom&&!portraitData)desk.portrait().then(data=>{portraitData=data;if(draft)paint();});
 }
-function back(){
+function back(keepSettings=false){
   if(!state)return;
   if(draft)desk.previewPanel(null).catch(()=>{});
-  alertDraft=savedAlerts=alertDirectory=null;
-  $('alertResults').replaceChildren();$('alertSelected').replaceChildren();$('alertSearch').value='';
+  if(draft&&keepSettings){
+    parkedDraft=draft;
+    toast('设置已暂存，重新打开设置即可继续编辑。');
+  }else if(draft){
+    alertDraft=savedAlerts=alertDirectory=null;
+    $('alertResults').replaceChildren();$('alertSelected').replaceChildren();$('alertSearch').value='';
+  }
   draft=null;$('preferences').hidden=true;$('chat').hidden=false;
   render(state);requestAnimationFrame(goBottom);
 }
@@ -587,6 +598,10 @@ document.addEventListener('keydown',e=>{
   }
 });
 draggable($('bar'));
-desk.onAction(action=>{if(action==='settings')preferences('Look');else if(action==='alerts')preferences('Alerts');else back();});
+desk.onAction(action=>{
+  if(action==='settings')preferences('Look');
+  else if(action==='alerts')preferences('Alerts');
+  else if(action!=='alertChat'||!saving)back(action==='alertChat');
+});
 desk.listen(render);
 desk.snapshot().then(data=>{if(!state)render(data);});

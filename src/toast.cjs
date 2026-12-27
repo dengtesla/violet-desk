@@ -44,6 +44,15 @@ class Toast {
         this.rows.push({chatId,name,count,bound:Boolean(bound),key:String(++this.seq)});
       }
     }
+    this.sortAndRender();
+  }
+  refreshSettings(clickMode,boundId){
+    if(this.sample||!this.rows.length)return;
+    this.clickMode=clickMode;
+    for(const row of this.rows)row.bound=row.chatId===boundId;
+    this.sortAndRender();
+  }
+  sortAndRender(){
     // Keep bound bot replies surfaced at the top when mixed with other alerts.
     this.rows.sort((a,b)=>Number(b.bound)-Number(a.bound));
     this.render();
@@ -93,7 +102,7 @@ class Toast {
       if(!item||!validChat(item.chatId))return;
       this.rows=this.rows.filter(row=>row!==item);
       this.hold=false;this.render();
-      await this.onOpen(item.chatId,{bound:item.bound,clickMode:this.clickMode});
+      await this.onOpen(item.chatId,this.clickMode);
     }
   }
   quit(){this.quitting=true;clearTimeout(this.timer);}

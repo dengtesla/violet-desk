@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Alerts, alertSettings, validChat } = require('../src/alerts.cjs');
+const { Alerts, alertSettings, validChat, sameAlertScope, alertTarget } = require('../src/alerts.cjs');
 
 const START = Date.parse('2026-03-08T12:30:00Z');
 const A = 'oc_alpha', B = 'oc_beta', C = 'oc_gamma';
@@ -64,6 +64,27 @@ test('defaults to bound-only and fails closed on invalid or empty selections', (
     { mode: 'all', selected: [], click: 'direct' });
   assert.throws(() => alertSettings({ mode: 'all', click: 'bogus' }, true));
   assert.equal(validChat('oc_' + 'x'.repeat(257)), false);
+});
+
+test('a click uses the live binding, including when a previous bot is still on screen', () => {
+  const session = { ready: true, chat: { chatId: B } };
+  assert.equal(alertTarget(A, 'direct', session), 'feishu');
+  assert.equal(alertTarget(B, 'direct', session), 'panel');
+  assert.equal(alertTarget(B, 'feishu', session), 'feishu');
+  assert.equal(alertTarget(B, 'none', session), null);
+  assert.equal(alertTarget('invalid', 'direct', session), null);
+  session.ready = false;
+  assert.equal(alertTarget(B, 'direct', session), 'feishu');
+});
+
+test('only changes to the active alert scope need a new message baseline', () => {
+  for (const mode of ['all', 'selected', 'bound', 'off']) {
+    const before = alertSettings({ mode, selected: [A, B] });
+    const after = alertSettings({ mode, selected: [B, A], click: 'none' });
+    assert.equal(sameAlertScope(before, after), true);
+    assert.equal(sameAlertScope(before, { ...after, selected: [B, C] }), mode !== 'selected');
+    assert.equal(sameAlertScope(before, { ...after, mode: mode === 'off' ? 'all' : 'off' }), false);
+  }
 });
 
 test('first poll excludes all history, own messages, recalled/system rows and future timestamps', async () => {

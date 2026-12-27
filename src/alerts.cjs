@@ -25,6 +25,18 @@ function alertSettings(input,strict=false){
   }
   return {mode,selected,click:safeClick};
 }
+// Changing how an alert opens must not discard messages between search polls.
+function sameAlertScope(before,after){
+  if(before.mode!==after.mode)return false;
+  if(before.mode!=='selected')return true;
+  const ids=new Set(before.selected);
+  return ids.size===after.selected.length&&after.selected.every(id=>ids.has(id));
+}
+function alertTarget(id,click,session){
+  if(!validChat(id)||click==='none')return null;
+  if(click==='direct'&&session.ready&&id===session.chat?.chatId)return 'panel';
+  return 'feishu';
+}
 function batches(array,n){
   const groups=[];
   for(let i=0;i<array.length;i+=n)groups.push(array.slice(i,i+n));
@@ -159,4 +171,4 @@ class Alerts {
     }finally{if(current())this.busy=false;}
   }
 }
-module.exports={Alerts,alertSettings,validChat};
+module.exports={Alerts,alertSettings,validChat,sameAlertScope,alertTarget};
