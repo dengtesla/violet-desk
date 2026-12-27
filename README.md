@@ -15,20 +15,22 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/violet-library.png" width="210" alt="维多利加 · 书梯主界面" /><br />
+    <td align="center" width="50%">
+      <img src="docs/violet-library.png" width="260" alt="维多利加 · 书梯主界面" /><br />
       <sub><b>维多利加 · 书梯书房</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/violet-pet.png" width="185" alt="维多利加桌宠互动" /><br />
+    <td align="center" width="50%">
+      <img src="docs/violet-pet-card.png" width="260" alt="维多利加桌宠互动" /><br />
       <sub><b>递糖果 · 眯眼微笑与脸红</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/kaiji-wardrobe.png" width="210" alt="伊藤开司 · 角色衣橱" /><br />
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/kaiji-wardrobe.png" width="260" alt="伊藤开司 · 角色衣橱" /><br />
       <sub><b>伊藤开司 · 角色衣橱</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/kaiji-pet.png" width="185" alt="伊藤开司桌宠互动" /><br />
+    <td align="center" width="50%">
+      <img src="docs/kaiji-pet-card.png" width="260" alt="伊藤开司桌宠互动" /><br />
       <sub><b>抽 E-Card · ざわ… 漫画气泡</b></sub>
     </td>
   </tr>
@@ -80,17 +82,19 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="35%">
-      <img src="docs/chat-preview.png" width="235" alt="私聊消息与排版" /><br />
+    <td align="center" width="50%">
+      <img src="docs/chat-preview.png" width="265" alt="私聊消息与排版" /><br />
       <sub><b>私聊窗 · 代码与加粗排版、悬停一键复制</b></sub>
     </td>
-    <td align="center" width="35%">
-      <img src="docs/alerts-settings.png" width="235" alt="消息提醒设置" /><br />
-      <sub><b>免打扰感知提醒 · 三档监控范围</b></sub>
+    <td align="center" width="50%">
+      <img src="docs/alerts-settings.png" width="265" alt="消息提醒设置" /><br />
+      <sub><b>免打扰感知提醒 · 三档范围与点击模式</b></sub>
     </td>
-    <td align="center" width="30%">
-      <img src="docs/alerts-toast.png" width="215" alt="合并桌面提醒卡片" /><br />
-      <sub><b>合并提醒卡片 · 悬停暂停倒计时</b></sub>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/alerts-toast.png" width="330" alt="合并桌面提醒卡片" /><br />
+      <sub><b>合并提醒卡片 · 角色轻语 + 悬停暂停倒计时</b></sub>
     </td>
   </tr>
 </table>
