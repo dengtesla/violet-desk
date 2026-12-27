@@ -20,5 +20,12 @@
   "assets/characters/kaiji-jacket.png": "6f0b234de40550f416a107548a16489e616409cb2867fa82b5242c399e8425e2",
   "assets/characters/kaiji-jacket-avatar.png": "bfedd4d387f2de866da93b557a0bad39eeeb21b588947e0dc902dfd79fad760b",
   "docs/alerts.png": "33471a914ba6b1e18aecdd4bc794993ff3be0b847fa9ace763726c1eeaff890e",
-  "docs/notice.png": "65a88d2d03a7f4c5f1ac5e5b52acb64ac02d990be7823b91c2cc9df20bac619d"
+  "docs/notice.png": "65a88d2d03a7f4c5f1ac5e5b52acb64ac02d990be7823b91c2cc9df20bac619d",
+  "docs/violet-library.png": "c373395090e4006c2ec93e459f580c4965ad2c5e2498e3b5be9cfcf7f805dedf",
+  "docs/violet-pet.png": "695f8cf04b78555354efe10c7d4abeca99b2614ada885d7e89db6265a03c37c3",
+  "docs/kaiji-wardrobe.png": "517fc3bb9b3b4b521f21247a167dfc664ab355cf23fe2d889fa25726033ecf41",
+  "docs/kaiji-pet.png": "358a632e5f0d00023baae6d3f13a4c8637ccc9b28cbee5040d10699979deb220",
+  "docs/chat-preview.png": "c0f24bd31e8f37d6c5589ce3a0137609a61ae429b3df5788981bddb822494e1a",
+  "docs/alerts-settings.png": "33122ae3e3f6c146406db5b22c95b0fb18042a7113795b419fe1ab51c08fe11c",
+  "docs/alerts-toast.png": "bed22bd9afc17e1894870368881e4ca2d1eddf0a1164f27633e95695a4b83502"
 }

@@ -16,6 +16,7 @@ function artwork(c,skin){
 function theme(prefs) {
   const c=prefs.character, skin=prefs.skins[c];
   document.documentElement.dataset.palette=c+skin;
+  document.documentElement.dataset.character=c;
   if(skin==='custom'&&!portraitData)desk.portrait().then(data=>{
     if(data){portraitData=data; if(document.documentElement.dataset.palette===c+skin)theme(prefs);}
   });
@@ -32,23 +33,29 @@ function theme(prefs) {
     img.alt=chars[c].name;
   }
 }
-function draggable(node,tap,start,stop) {
- let anchor=null, moved=false;
+function draggable(node,tap,start,stop,step) {
+ let anchor=null, moved=false, lastX=0, lastTime=0;
  node.addEventListener('pointerdown',e=>{
    if(e.button!==0 || e.target.closest('button,input,select'))return;
-   anchor={x:e.screenX,y:e.screenY};moved=false;
+   anchor={x:e.screenX,y:e.screenY};lastX=e.screenX;lastTime=Date.now();moved=false;
    node.setPointerCapture(e.pointerId);desk.drag('start');
  });
  node.addEventListener('pointermove',e=>{
    if(!anchor)return;
    if(!moved&&Math.hypot(anchor.x-e.screenX,anchor.y-e.screenY)>4){moved=true;start?.();}
-   if(moved)desk.drag('step');
+   if(moved){
+     desk.drag('step');
+     const now=Date.now(), dt=Math.max(8,now-lastTime);
+     const vx=(e.screenX-lastX)/dt*16;
+     lastX=e.screenX;lastTime=now;
+     step?.({dx:e.screenX-anchor.x,dy:e.screenY-anchor.y,vx,screenX:e.screenX,screenY:e.screenY});
+   }
  });
  for(const ev of ['pointerup','pointercancel','lostpointercapture']){
    node.addEventListener(ev,e=>{
      if(!anchor)return;
      anchor=null;desk.drag('stop');
-     if(moved)stop?.();
+     if(moved)stop?.({screenX:e.screenX,screenY:e.screenY,cancelled:ev!=='pointerup'});
      if(!moved && ev==='pointerup')tap?.(e);
    });
  }

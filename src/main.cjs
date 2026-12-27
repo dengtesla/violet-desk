@@ -6,14 +6,15 @@ const {Feishu}=require('./feishu.cjs');
 const {Demo}=require('./demo.cjs');
 const {configured,pair}=require('./pair.cjs');
 const {Pictures}=require('./pictures.cjs');
-const {Alerts,alertSettings}=require('./alerts.cjs');
+const {Alerts,alertSettings,validChat}=require('./alerts.cjs');
 const {Toast}=require('./toast.cjs');
 const {capturePlacement,restorePlacement,fitBounds}=require('./window-utils.cjs');
 const demo=process.argv.includes('--demo'),smoke=demo&&process.argv.includes('--smoke');
 const asset=file=>path.join(__dirname,'..','assets',file);
 let pet,panel,tray,model,placement,timer,moving,quitting=false,paused=false,locked=false,initialized=false,auth=false;
 let needsPair=false;
-let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0;
+let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0,panelPreview=null;
+const PANEL_SIZES={compact:{width:344,height:496},standard:{width:380,height:548},large:{width:426,height:638}};
 const alertDirectory=new Set();
 const config=()=>path.join(app.getPath('userData'),'preferences.json');
 if(demo)app.setPath('userData',path.join(app.getPath('userData'),smoke?'check':'preview'));
@@ -28,21 +29,32 @@ function save(prefs){
   fs.renameSync(config()+'.tmp',config());
 }
 function petSize(){
-  const width=model.prefs.size+32;
-  return {width,height:Math.round(model.prefs.size*1.125)+90};
+  const width=model.prefs.size+48;
+  return {width,height:Math.round(model.prefs.size*1.125)+112};
 }
 function place(){
   const bounds=restorePlacement(placement,petSize(),screen.getAllDisplays().map(d=>d.workArea),screen.getPrimaryDisplay().workArea);
   pet.setBounds(bounds);
   align();
 }
+function panelBox(){
+  const key=panelPreview?.panelSize||model.prefs.panelSize;
+  return PANEL_SIZES[key]||PANEL_SIZES.standard;
+}
+function applyPanelOpacity(){
+  if(!panel||panel.isDestroyed()||typeof panel.setOpacity!=='function')return;
+  const pct=panelPreview?.panelOpacity??model.prefs.panelOpacity;
+  panel.setOpacity(Math.max(0.55,Math.min(1,pct/100)));
+}
 function align(){
   const b=pet.getBounds(),area=screen.getDisplayMatching(b).workArea,
-    width=Math.min(area.width,426),height=Math.min(area.height,638),
+    target=panelBox(),
+    width=Math.min(area.width,target.width),height=Math.min(area.height,target.height),
     left=b.x-area.x,right=area.x+area.width-b.x-b.width;
   const x=left>=width-10 || left>=right ? b.x-width+12 : b.x+b.width-12;
   const y=b.y+b.height-height+3;
   panel.setBounds(fitBounds({x,y,width,height},area));
+  applyPanelOpacity();
   popup?.position();
 }
 function setPin(){
@@ -53,11 +65,29 @@ function schedule(delay=model.delay()){
   if(!model.ready || paused || locked || quitting || smoke)return;
   timer=setTimeout(async()=>{await model.poll();schedule();},delay);
 }
+async function openFeishuChat(id){
+  if(!validChat(id))return;
+  const query='applink.feishu.cn/client/chat/open?openChatId='+encodeURIComponent(id);
+  // Prefer native desktop protocol to jump straight into Feishu without opening a browser tab.
+  for(const url of ['x-feishu://'+query,'feishu://'+query,'https://'+query]){
+    try{await shell.openExternal(url);return;}catch{}
+  }
+  throw Error('无法打开飞书。');
+}
 function canAlert(){return !paused&&!locked&&!auth&&!quitting&&!needsPair;}
 function notify(rows){
   if(!canAlert()||alerts.prefs.mode==='off')return;
-  for(const r of rows)if(r.chatId===model.chat?.chatId&&!model.visible)boundBadge+=r.count;
-  popup.show(rows);
+  let hasBound=false;
+  const enriched=rows.map(r=>{
+    const bound=r.chatId===model.chat?.chatId;
+    if(bound){
+      hasBound=true;
+      if(!model.visible)boundBadge+=r.count;
+    }
+    return {...r,bound};
+  });
+  popup.show(enriched,false,alerts.prefs.click);
+  petAct(hasBound?'arriveBound':'arriveOther');
 }
 function scheduleAlerts(delay=alerts.delay){
   clearTimeout(alertTimer);
@@ -89,10 +119,12 @@ function push(){
   pictures?.sync();
   panel.webContents.send('state',data);
   const unread=canAlert()&&alerts.prefs.mode!=='off'?Math.min(boundBadge,data.unread):0;
-  pet.webContents.send('state',{prefs:data.prefs,error:data.error,paused,ready:data.ready,unread});
+  pet.webContents.send('state',{prefs:data.prefs,error:data.error,paused,ready:data.ready,unread,alertPopup:Boolean(popup?.rows.length)});
   tray?.setToolTip('Violet Desk · '+(unread?unread+' 条未读':data.chat?.name||'选择机器人'));
 }
 function hide(){
+  panelPreview=null;
+  applyPanelOpacity();
   pictures.close();
   panel.hide();model.show(false);schedule();
 }
@@ -104,9 +136,20 @@ function show(action){
 }
 function toggle(){if(panel.isVisible())hide();else show('chat');}
 function pause(){paused=!paused;restartAlerts();push();schedule(paused?0:200);}
+function petAct(kind){
+  if(!initialized||quitting)return;
+  pet.webContents.send('action',{kind});
+}
 function menu(){
+  const ember=model?.prefs?.character==='ember';
   const options=[
     {label:'打开对话',click:()=>show('chat')},
+    {type:'separator'},
+    {label:ember?'递一罐冰啤酒':'递一颗糖果',click:()=>petAct('treat')},
+    {label:ember?'抽一张 E-Card':'请教智慧之泉',click:()=>petAct('oracle')},
+    {label:ember?'拍拍肩打气':'摸摸头',click:()=>petAct('headpat')},
+    {label:'打声招呼',click:()=>petAct('greet')},
+    {type:'separator'},
     {label:'角色与会话',click:()=>show('settings')},
     {label:'消息提醒…',click:()=>show('alerts')},
     {label:paused?'继续接收消息':'暂停接收消息',click:pause},
@@ -168,8 +211,18 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'settings':show('settings');break;
       case 'later':pause();break;
       case 'tryAlert':
-        if(!locked)popup.show([{count:1}],true);
+        if(!locked)popup.show([{count:1}],true,typeof args[0]==='string'?args[0]:alerts.prefs.click);
         break;
+      case 'previewPanel':{
+        if(args[0]===null){
+          panelPreview=null;
+        }else{
+          const clean=preferences(args[0]||{});
+          panelPreview={panelSize:clean.panelSize,panelOpacity:clean.panelOpacity};
+        }
+        align();
+        break;
+      }
       case 'notificationChats':{
         const token=args[0]||'';
         if(auth||typeof token!=='string'||token.length>8192)throw Error('暂时无法读取会话列表。');
@@ -189,7 +242,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
         if(demo)throw Error('请在正式模式导入本机立绘。');
         data=await pictures.choose();if(data)push();break;
       case 'openChat':
-        if(!demo&&model.ready)await shell.openExternal('https://applink.feishu.cn/client/chat/open?openChatId='+encodeURIComponent(model.chat.chatId));
+        if(!demo&&model.ready)await openFeishuChat(model.chat.chatId);
         break;
       case 'send':
         if(demo||!auth) {
@@ -209,6 +262,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
           try{save(model.prefs);}catch(e){alerts.prefs=previous;throw e;}
         }
         if(next||(oldBinding!==model.prefs.binding&&alerts.prefs.mode==='bound'))restartAlerts();
+        panelPreview=null;
         setPin();place();schedule();push();break;
       }
       case 'pair':{
@@ -275,6 +329,9 @@ async function check(){
     }
     await actor("dropPet()");
     assert.ok(await actor("!$('pet').classList.contains('moving') && !$('notice').hidden"));
+    await actor("performAction('treat'); if(!reduced.matches){cancelAnimationFrame(frame);drawFace(started+180);cancelAnimationFrame(frame)}");
+    assert.ok(await actor("!$('notice').hidden"));
+    if(skin==='library')await shot(pet,'pet-treat');
     await actor("$('notice').hidden=true");
   };
   const checkOriginal=async(width,height)=>{
@@ -290,6 +347,14 @@ async function check(){
   await checkPet('library',500,750);
   await script("document.getElementById('settings').click()");
   await shot(panel,'preferences');
+  await script("document.querySelector('[data-panel-size=compact]').click();$('panelOpacity').value='82';$('panelOpacity').dispatchEvent(new Event('input'))");
+  await delay(140);
+  assert.equal(panel.getBounds().width,344);
+  assert.ok(Math.abs(panel.getOpacity()-0.82)<0.02);
+  await script("$('back').click()");
+  await delay(120);
+  assert.equal(panel.getBounds().width,380);
+  assert.ok(Math.abs(panel.getOpacity()-1)<0.02);
   await script("document.getElementById('wardrobe').click()");
   await shot(panel,'settings');
   await checkOriginal(500,750);
@@ -328,10 +393,15 @@ async function check(){
     await shot(pet,look);
     await actor("grabPet();dropPet()");
     assert.ok(await actor("!$('notice').hidden && $('notice').textContent.includes('翻盘')"));
+    if(index===0){
+      await actor("performAction('oracle')");
+      await shot(pet,'kaiji-oracle');
+    }
     await actor("$('notice').hidden=true");
   }
-  await script("document.getElementById('text').value='这是一条试用消息。';document.getElementById('text').dispatchEvent(new Event('input'));document.getElementById('send').click()");
+  await script("document.getElementById('text').value='请帮我看一下 `status` 与 **关键线索**。';document.getElementById('text').dispatchEvent(new Event('input'));document.getElementById('send').click()");
   await delay(670);await model.poll();assert.equal(model.messages.length,2);
+  assert.ok(await script("!!document.querySelector('#list code') && !!document.querySelector('#list strong')"));
   await shot(panel,'chat');
   const time=Date.now();
   model.api.mail.push({id:'sample',chatId:model.chat.chatId,text:'图片',image:true,role:'bot',createdAt:time,updatedAt:time});
@@ -380,12 +450,14 @@ async function check(){
   assert.equal(model.prefs.binding,recipient);
   await popup.win.webContents.executeJavaScript("document.getElementById('settings').click()");
   await delay(180);
-  await script("$('alertsMode').value='all';$('alertsMode').dispatchEvent(new Event('change'));$('apply').click()");
+  await script("$('alertsMode').value='all';$('alertsMode').dispatchEvent(new Event('change'));$('alertsClick').value='none';$('alertsClick').dispatchEvent(new Event('change'));$('apply').click()");
   await delay(200);
   assert.equal(alerts.prefs.mode,'all');
+  assert.equal(alerts.prefs.click,'none');
   model.api.answer('oc_silent');model.api.answer('oc_local');
   await alerts.poll();push();
   assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');
+  assert.ok(await popup.win.webContents.executeJavaScript("document.querySelectorAll('#rows button.row').length===0 && document.querySelectorAll('#rows .row.readonly').length===1"));
   show('alerts');
   await shot(panel,'all-alerts');
   await script("$('alertsEnabled').click();$('apply').click()");
@@ -407,14 +479,18 @@ async function boot(){
     prefs.skins.violet='library';
     if(prefs.character==='violet'&&prefs.size===180)prefs.size=224;
   }
-  model=new Session(demo?new Demo():new Feishu(),prefs,push,save);
+  model=new Session(demo?new Demo(()=>model?.prefs?.character||'violet'):new Feishu(),prefs,push,save);
   alerts=new Alerts(model.api,prefs.alerts,notify);
   session.defaultSession.setPermissionRequestHandler((wc,permission,callback)=>callback(false));
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);
-  pet=create('pet',petSize());panel=create('panel',{width:426,height:638});
+  pet=create('pet',petSize());panel=create('panel',panelBox());
   pictures=new Pictures(model,panel,demo);
-  popup=new Toast(pet,()=>model.prefs.character+model.prefs.skins[model.prefs.character],
-    id=>{if(!demo&&canAlert())return shell.openExternal('https://applink.feishu.cn/client/chat/open?openChatId='+encodeURIComponent(id));},
+  popup=new Toast(pet,()=>({palette:model.prefs.character+model.prefs.skins[model.prefs.character],character:model.prefs.character}),
+    (id,{bound,clickMode}={})=>{
+      if(!canAlert()||clickMode==='none')return;
+      if(bound&&clickMode==='direct'){show('chat');return;}
+      if(!demo)return openFeishuChat(id);
+    },
     ()=>show('alerts'));
   if(!pictures.portrait && model.prefs.skins.violet==='custom')model.prefs.skins.violet=2;
   const icon=nativeImage.createFromPath(asset('tray.png'));

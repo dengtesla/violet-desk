@@ -5,32 +5,39 @@ const vm=require('node:vm');
 const path=require('node:path');
 const fs=require('node:fs');
 
-function pet(character='violet') {
+function pet(character='violet', extraContext={}) {
   const nodes=new Map(),steps=[],actions=[];
   const get=id=>{
     if(!nodes.has(id))nodes.set(id,Object.assign(new EventTarget(),{
       classList:{add(){},remove(){},toggle(){}},
+      style:{setProperty(){}},
       hidden:true,closest:()=>null,setPointerCapture(){}
     }));
     return nodes.get(id);
   };
-  let listen;
+  let listen, onAction;
   const context=vm.createContext({
     document:{getElementById:get,addEventListener(){},documentElement:{dataset:{}},querySelectorAll:()=>[]},
-    desk:{listen(fn){listen=fn;},toggle:()=>actions.push('chat'),drag:step=>steps.push(step)},
+    desk:{
+      listen(fn){listen=fn;},
+      onAction(fn){onAction=fn;},
+      toggle:()=>actions.push('chat'),
+      drag:step=>steps.push(step)
+    },
     chooseFace(){},
     expression:mode=>actions.push(mode),
-    setTimeout(){},clearTimeout(){}
+    setTimeout(){},clearTimeout(){},
+    ...extraContext,
   });
-  for(const file of ['common.js','pet.js']) {
+  for(const file of ['common.js','persona.js','pet.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui',file),'utf8'),context,{filename:file});
   }
   listen({prefs:{character,skins:{ember:0,violet:'library'}},unread:0,ready:true});
   const fire=(name,x,extra={})=>{
     get('pet').dispatchEvent(Object.assign(new Event(name),{button:0,screenX:x,screenY:95,pointerId:1,...extra}));
   };
-  const tap=(shiftKey=false)=>{fire('pointerdown',10);fire('pointerup',11,{shiftKey});};
-  return {get,steps,actions,fire,tap};
+  const tap=(shiftKey=false,extra={})=>{fire('pointerdown',10);fire('pointerup',11,{shiftKey,...extra});};
+  return {get,steps,actions,fire,tap,act:kind=>onAction(kind),context};
 }
 
 test('dragging once and releasing on another screen never opens chat',()=>{
@@ -66,4 +73,52 @@ test('a cancelled drag resets the face, ordinary click toggles chat and Shift on
   tap();
   tap(true);tap(true);tap(true);
   assert.deepEqual(actions,['pull','land','idle','chat','wink','wink','pout']);
+});
+
+test('character treats, oracles and headpats stay strictly in-character without opening chat',()=>{
+  const violet=pet('violet');
+  violet.act('treat');
+  assert.equal(violet.actions.at(-1),'happy');
+  assert.match(violet.get('notice').textContent,/眼力见|草莓|点心/);
+  violet.act('oracle');
+  assert.equal(violet.actions.at(-1),'wink');
+  assert.match(violet.get('notice').textContent,/智慧之泉|混沌|表象|热茶|妖精/);
+  violet.act('headpat');
+  assert.equal(violet.actions.at(-1),'happy');
+  assert.match(violet.get('notice').textContent,/头发|发带/);
+  assert.ok(!violet.actions.includes('chat'));
+
+  const kaiji=pet('ember');
+  kaiji.act('treat');
+  assert.equal(kaiji.actions.at(-1),'happy');
+  assert.match(kaiji.get('notice').textContent,/冰爽|啤酒|冰得发痛/);
+  kaiji.act('oracle');
+  assert.match(kaiji.get('notice').textContent,/奴隶|皇帝|市民/);
+  kaiji.act('greet');
+  assert.equal(kaiji.get('notice').hidden,false);
+  assert.ok(!kaiji.actions.includes('chat'));
+});
+
+test('screen-edge landings trigger atmospheric top and side reactions',()=>{
+  const kaiji=pet('ember',{screen:{availWidth:1440,availHeight:900,availLeft:0,availTop:0}});
+  kaiji.fire('pointerdown',500,{screenY:400});
+  kaiji.fire('pointermove',500,{screenY:60});
+  kaiji.fire('pointerup',500,{screenY:60});
+  assert.match(kaiji.get('notice').textContent,/铁骨/);
+
+  const violet=pet('violet',{screen:{availWidth:1440,availHeight:900,availLeft:0,availTop:0}});
+  violet.fire('pointerdown',500,{screenY:400});
+  violet.fire('pointermove',500,{screenY:60});
+  violet.fire('pointerup',500,{screenY:60});
+  assert.match(violet.get('notice').textContent,/书塔/);
+});
+
+test('bound bot replies and other-chat alerts trigger distinct physical reactions without duplicate bubbles',()=>{
+  const violet=pet('violet');
+  violet.act('arriveBound');
+  assert.equal(violet.actions.at(-1),'happy');
+  assert.equal(violet.get('notice').hidden,true);
+  violet.act('arriveOther');
+  assert.equal(violet.actions.at(-1),'wink');
+  assert.equal(violet.get('notice').hidden,true);
 });

@@ -4,19 +4,26 @@ const validChat=id=>typeof id==='string'&&/^oc_[\w-]{1,256}$/.test(id);
 const formatTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
 const overlap=120000, retryWindow=600000;
 const scopeNames={bound:'当前机器人',all:'全部未静音会话',selected:'指定会话',off:'提醒已关闭'};
+const clickModes={direct:true,feishu:true,none:true};
 
 function alertSettings(input,strict=false){
   const mode=input?.mode;
   if(!Object.hasOwn(scopeNames,mode)||typeof mode!=='string'){
     if(strict)throw Error('请选择提醒范围。');
-    return {mode:input===undefined?'bound':'off',selected:[]};
+    return {mode:input===undefined?'bound':'off',selected:[],click:'direct'};
   }
+  const click=input.click===undefined?'direct':
+    (typeof input.click==='string'&&Object.hasOwn(clickModes,input.click))?input.click:null;
+  if(!click){
+    if(strict)throw Error('请选择点击提醒时的动作。');
+  }
+  const safeClick=click||'direct';
   const selected=Array.isArray(input.selected)?[...new Set(input.selected.filter(validChat))]:[];
   if(mode==='selected'&&!selected.length){
     if(strict)throw Error('请至少选择一个提醒会话。');
-    return {mode:'off',selected:[]};
+    return {mode:'off',selected:[],click:safeClick};
   }
-  return {mode,selected};
+  return {mode,selected,click:safeClick};
 }
 function batches(array,n){
   const groups=[];
@@ -56,10 +63,10 @@ class Alerts {
   get searches(){return ['all','selected'].includes(this.prefs.mode);}
   get delay(){return this.failures?Math.min(180000,15000*2**this.failures):15000;}
   state(paused){
-    const {mode,selected}=this.prefs;
+    const {mode,selected,click}=this.prefs;
     const status=mode==='off'?scopeNames.off:paused?'已暂停提醒':this.error?'检查失败，将自动重试':
       this.searches?(this.synced?'每 15 秒检查一次':'正在准备提醒'):'跟随当前对话同步';
-    return {mode,selected,status,synced:this.synced,error:this.error};
+    return {mode,selected,click,status,synced:this.synced,error:this.error};
   }
   // The existing single-bot mode needs no search permission.
   async bound(chat,count){

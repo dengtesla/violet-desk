@@ -49,13 +49,20 @@ function deferred() {
 }
 
 test('defaults to bound-only and fails closed on invalid or empty selections', () => {
-  assert.deepEqual(alertSettings(), { mode: 'bound', selected: [] });
+  assert.deepEqual(alertSettings(), { mode: 'bound', selected: [], click: 'direct' });
   for (const config of [null, {}, { mode: 'other' }, { mode: 'selected', selected: ['bad'] }]) {
-    assert.deepEqual(alertSettings(config), { mode: 'off', selected: [] });
+    assert.deepEqual(alertSettings(config), { mode: 'off', selected: [], click: 'direct' });
     assert.throws(() => alertSettings(config, true));
   }
   assert.deepEqual(alertSettings({ mode: 'selected', selected: [A, A, B, null, '../bad', 'oc_'] }),
-    { mode: 'selected', selected: [A, B] });
+    { mode: 'selected', selected: [A, B], click: 'direct' });
+  assert.deepEqual(alertSettings({ mode: 'all', selected: [], click: 'none' }, true),
+    { mode: 'all', selected: [], click: 'none' });
+  assert.deepEqual(alertSettings({ mode: 'all', selected: [], click: 'feishu' }, true),
+    { mode: 'all', selected: [], click: 'feishu' });
+  assert.deepEqual(alertSettings({ mode: 'all', click: 'bogus' }),
+    { mode: 'all', selected: [], click: 'direct' });
+  assert.throws(() => alertSettings({ mode: 'all', click: 'bogus' }, true));
   assert.equal(validChat('oc_' + 'x'.repeat(257)), false);
 });
 
