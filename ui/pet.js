@@ -4,8 +4,7 @@ const comments={
   violet:['把书签留在这页。','谜底就藏在细节里。','来一块小蛋糕吗？','别打扰我看书呀。'],
   ember:['等等……再想一步。','还有机会翻盘！','别急着亮底牌。','别戳了，快想出解法了！']
 };
-function say(text,duration=2600,mail=false){
-  if(!mail&&count&&!$('notice').hidden)return;
+function say(text,duration=2600){
   $('notice').textContent=text;
   $('notice').hidden=false;
   clearTimeout(tick);tick=setTimeout(()=>$('notice').hidden=true,duration);
@@ -26,11 +25,7 @@ desk.listen(data=>{
   $('tag').classList.toggle('idle',!!data.error||data.paused||!data.ready);
   $('badge').hidden=!data.unread;
   $('badge').textContent=data.unread>99?'99+':data.unread;
-  if(data.unread>count){
-    expression('wink');
-    say((data.chat?.name||'机器人')+' 发来新消息',8000,true);
-  }
-  if(count&&!data.unread)$('notice').hidden=true;
+  if(data.unread>count)expression('wink');
   count=data.unread;
 });
 function grabPet(){

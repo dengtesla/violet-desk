@@ -1,0 +1,79 @@
+/* 12px of outer padding, 2px of border, a 42px header and 44px per conversation. */
+html, body { background:transparent; width:100%; height:100%; }
+body { padding:4px 6px 8px; }
+#toast {
+  background:var(--white);
+  border:1px solid var(--edge);
+  border-radius:16px;
+  box-shadow:0 2px 6px #25172826,0 1px 2px #25172812;
+  overflow:hidden;
+}
+header, .row, .icon { display:flex; align-items:center; }
+header {
+  height:42px;
+  border-bottom:1px solid var(--edge);
+  padding:0 7px 0 14px;
+  background:linear-gradient(112deg,var(--pale),var(--light) 86%);
+  gap:2px;
+}
+svg {
+  flex:none;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.75;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.mail { width:22px; height:22px; color:var(--accent); }
+.mail rect { fill:var(--white); }
+.mail circle { fill:var(--accent); stroke:var(--pale); }
+h1 { margin:0 0 0 6px; flex:1; color:var(--deep); font-size:14px; letter-spacing:.4px; }
+.icon { width:29px; height:29px; justify-content:center; border-radius:9px; color:var(--dim); }
+.icon svg { width:17px; height:17px; }
+.icon:hover { color:var(--deep); background:var(--white); }
+.row {
+  position:relative;
+  width:100%;
+  height:44px;
+  padding:0 12px 0 16px;
+  gap:8px;
+  text-align:left;
+}
+.row + .row::before {
+  content:"";
+  position:absolute;
+  top:0;
+  left:16px;
+  right:16px;
+  height:1px;
+  background:var(--edge);
+  opacity:.7;
+}
+button.row:hover { background:var(--light); color:var(--deep); }
+button.row:active { transform:none; background:var(--pale); }
+.row:focus-visible { outline-offset:-3px; border-radius:12px; }
+.name {
+  flex:1;
+  min-width:0;
+  font-size:13.5px;
+  font-weight:550;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.count {
+  flex:none;
+  min-width:42px;
+  padding:2px 8px;
+  text-align:center;
+  font-size:12px;
+  line-height:18px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  color:var(--accent);
+  background:var(--pale);
+  border-radius:12px;
+}
+.arrow { color:var(--accent); width:15px; height:15px; }
+.preview { padding-right:16px; }
+.preview .arrow { display:none; }

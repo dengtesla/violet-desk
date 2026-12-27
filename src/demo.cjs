@@ -2,6 +2,19 @@ const {DEFAULT_BOT}=require('./session.cjs');
 class Demo {
   constructor(){this.mail=[]; this.n=1;}
   async bots(){return [{chatId:'oc_local',name:DEFAULT_BOT},{chatId:'oc_stars',name:'维多利加'}];}
+  async notificationChats(token=''){
+    const bots=(await this.bots()).map(c=>({...c,kind:'bot'}));
+    return token?{chats:[{name:'周末读书会',chatId:'oc_books',kind:'group'}],token:''}:
+      {chats:[{name:'小林',chatId:'oc_lin',kind:'user'},...bots],token:'next'};
+  }
+  async notificationUser(){return 'ou_me';}
+  async unmuted(ids){return new Set(ids.filter(id=>id!=='oc_silent'));}
+  async notificationNames(){return {items:[{chat_id:'oc_books',name:'周末读书会'}]};}
+  async notificationSearch(){
+    const items=this.mail.map(row=>({meta_data:{chat_id:row.chatId,message_id:'om_'+row.id,
+      from_id:row.role==='me'?'ou_me':'ou_bot',create_time:new Date(row.createdAt).toISOString()}}));
+    return {items,has_more:false};
+  }
   async history(chatId){
     return {messages:this.mail.filter(m=>m.chatId===chatId).slice(-25).reverse(),token:'',hasMore:false};
   }

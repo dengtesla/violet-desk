@@ -1,0 +1,155 @@
+'use strict';
+
+const validChat=id=>typeof id==='string'&&/^oc_[\w-]{1,256}$/.test(id);
+const formatTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
+const overlap=120000, retryWindow=600000;
+const scopeNames={bound:'当前机器人',all:'全部未静音会话',selected:'指定会话',off:'提醒已关闭'};
+
+function alertSettings(input,strict=false){
+  const mode=input?.mode;
+  if(!Object.hasOwn(scopeNames,mode)||typeof mode!=='string'){
+    if(strict)throw Error('请选择提醒范围。');
+    return {mode:input===undefined?'bound':'off',selected:[]};
+  }
+  const selected=Array.isArray(input.selected)?[...new Set(input.selected.filter(validChat))]:[];
+  if(mode==='selected'&&!selected.length){
+    if(strict)throw Error('请至少选择一个提醒会话。');
+    return {mode:'off',selected:[]};
+  }
+  return {mode,selected};
+}
+function batches(array,n){
+  const groups=[];
+  for(let i=0;i<array.length;i+=n)groups.push(array.slice(i,i+n));
+  return groups;
+}
+function label(name){
+  return typeof name==='string'?name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,96):'';
+}
+
+// Only message metadata crosses this boundary. Never retain display_info, text or sender names.
+function summary(row,self,floor,end,selected){
+  const m=row?.meta_data;
+  if(!m||m.deleted||m.is_deleted||row.deleted||['SYSTEM','RECALLED','DELETED'].includes(m.type))return;
+  const id=m.message_id, chatId=m.chat_id, time=Date.parse(m.create_time);
+  if(!m.from_id||m.from_id===self||!validChat(chatId)||typeof id!=='string'||!/^om_[\w-]+$/.test(id))return;
+  if(selected&&!selected.has(chatId))return;
+  if(!Number.isFinite(time)||time<=floor||time>end)return;
+  return {id,chatId,time,direct:m.is_p2p_chat===true};
+}
+
+class Alerts {
+  constructor(api,config,emit,clock=Date.now){
+    this.api=api;this.emit=emit;this.clock=clock;this.generation=0;
+    this.configure(config);
+  }
+  configure(value){
+    this.prefs=alertSettings(value);
+    this.reset();
+  }
+  reset(){
+    this.generation++;
+    this.floor=this.cursor=this.clock();
+    this.seen=new Map();this.synced=0;this.failures=0;this.error='';this.busy=false;
+    this.identity=null;
+  }
+  get searches(){return ['all','selected'].includes(this.prefs.mode);}
+  get delay(){return this.failures?Math.min(180000,15000*2**this.failures):15000;}
+  state(paused){
+    const {mode,selected}=this.prefs;
+    const status=mode==='off'?scopeNames.off:paused?'已暂停提醒':this.error?'检查失败，将自动重试':
+      this.searches?(this.synced?'每 15 秒检查一次':'正在准备提醒'):'跟随当前对话同步';
+    return {mode,selected,status,synced:this.synced,error:this.error};
+  }
+  // The existing single-bot mode needs no search permission.
+  async bound(chat,count){
+    if(this.prefs.mode!=='bound'||!validChat(chat?.chatId)||count<1)return false;
+    const gen=this.generation;
+    try{
+      const allowed=await this.api.unmuted([chat.chatId],true);
+      if(gen!==this.generation)return false;
+      this.error='';this.synced=this.clock();
+      if(!allowed.has(chat.chatId))return false;
+      this.emit([{chatId:chat.chatId,name:label(chat.name)||'飞书机器人',count}]);
+      return true;
+    }catch{
+      if(gen===this.generation)this.error='无法确认会话免打扰状态，本次未提醒。';
+      return false;
+    }
+  }
+  async poll(){
+    if(this.busy||!this.searches)return;
+    const gen=this.generation, current=()=>this.generation===gen;
+    this.busy=true;
+    const end=this.clock();
+    try{
+      const self=await this.api.notificationUser();
+      if(!current())return;
+      if(!self)throw Error('unknown user');
+      if(this.identity&&this.identity!==self){this.reset();return;}
+      this.identity=self;
+      const from=Math.max(this.floor,this.cursor-overlap,end-retryWindow);
+      const selected=this.prefs.mode==='selected'?new Set(this.prefs.selected):null;
+      const scopes=selected?batches([...selected],10):[undefined];
+      const fresh=new Map();
+      for(const chatIds of scopes){
+        let token;
+        const pages=new Set();
+        do{
+          const page=await this.api.notificationSearch({start:formatTime(from),end:formatTime(end),chatIds,token});
+          if(!current())return;
+          if(!Array.isArray(page.items))throw Error('invalid page');
+          for(const item of page.items){
+            const record=summary(item,self,Math.max(this.floor,from-1000),end,selected);
+            if(record&&!this.seen.has(record.id))fresh.set(record.id,record);
+          }
+          if(!page.has_more)break;
+          token=page.page_token;
+          if(!token||typeof token!=='string'||pages.has(token)||pages.size>=39)throw Error('pagination');
+          pages.add(token);
+        }while(token);
+      }
+      const grouped=new Map();
+      for(const item of fresh.values()){
+        const {chatId,time,direct}=item;
+        const row=grouped.get(chatId)||{chatId,count:0,time:0,direct};
+        row.count++;row.time=Math.max(time,row.time);
+        grouped.set(chatId,row);
+      }
+      const allowed=grouped.size?await this.api.unmuted([...grouped.keys()],true):new Set();
+      if(!current())return;
+      const rows=[...grouped.values()].filter(row=>allowed.has(row.chatId)).sort((a,b)=>b.time-a.time);
+      const names=new Map();
+      if(rows.length){
+        // Recent P2P display names are available in the directory, while
+        // batch_query sometimes leaves the name of a direct conversation blank.
+        try{
+          const {chats}=await this.api.notificationChats();
+          for(const c of chats)if(allowed.has(c.chatId))names.set(c.chatId,label(c.name));
+        }catch{}
+        if(!current())return;
+        const unknown=rows.filter(r=>!names.get(r.chatId)).map(r=>r.chatId);
+        for(const ids of batches(unknown,10)){
+          try{
+            const data=await this.api.notificationNames(ids);
+            for(const item of data.items)if(ids.includes(item.chat_id))names.set(item.chat_id,label(item.name));
+          }catch{}
+          if(!current())return;
+        }
+      }
+      this.cursor=this.synced=end;
+      this.failures=0;this.error='';
+      for(const [id,time] of this.seen)if(time<end-overlap-2000)this.seen.delete(id);
+      for(const item of fresh.values())this.seen.set(item.id,item.time);
+      if(rows.length)this.emit(rows.map(({chatId,direct,count})=>({
+        chatId,count,name:names.get(chatId)||(direct?'飞书单聊':'飞书群聊')
+      })));
+    }catch(e){
+      if(!current())return;
+      this.failures=Math.min(4,this.failures+1);
+      this.error=/权限|授权|账号/.test(e.message)?'消息提醒需要飞书搜索、单聊和群聊读取权限，请核对授权。':
+        '暂时无法检查新消息，稍后会自动重试。';
+    }finally{if(current())this.busy=false;}
+  }
+}
+module.exports={Alerts,alertSettings,validChat};

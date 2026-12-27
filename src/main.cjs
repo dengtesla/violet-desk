@@ -6,12 +6,15 @@ const {Feishu}=require('./feishu.cjs');
 const {Demo}=require('./demo.cjs');
 const {configured,pair}=require('./pair.cjs');
 const {Pictures}=require('./pictures.cjs');
+const {Alerts,alertSettings}=require('./alerts.cjs');
+const {Toast}=require('./toast.cjs');
 const {capturePlacement,restorePlacement,fitBounds}=require('./window-utils.cjs');
 const demo=process.argv.includes('--demo'),smoke=demo&&process.argv.includes('--smoke');
 const asset=file=>path.join(__dirname,'..','assets',file);
 let pet,panel,tray,model,placement,timer,moving,quitting=false,paused=false,locked=false,initialized=false,auth=false;
 let needsPair=false;
-let pictures;
+let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0;
+const alertDirectory=new Set();
 const config=()=>path.join(app.getPath('userData'),'preferences.json');
 if(demo)app.setPath('userData',path.join(app.getPath('userData'),smoke?'check':'preview'));
 function read(){
@@ -20,7 +23,7 @@ function read(){
 }
 function save(prefs){
   if(demo)return;
-  const data=JSON.stringify({...preferences(prefs),placement,artEdition:1});
+  const data=JSON.stringify({...preferences(prefs),placement,artEdition:1,alerts:alerts.prefs});
   fs.writeFileSync(config()+'.tmp',data,{mode:0o600});
   fs.renameSync(config()+'.tmp',config());
 }
@@ -40,6 +43,7 @@ function align(){
   const x=left>=width-10 || left>=right ? b.x-width+12 : b.x+b.width-12;
   const y=b.y+b.height-height+3;
   panel.setBounds(fitBounds({x,y,width,height},area));
+  popup?.position();
 }
 function setPin(){
   for(const win of [panel,pet])win.setAlwaysOnTop(model.prefs.pinned,'floating');
@@ -49,14 +53,44 @@ function schedule(delay=model.delay()){
   if(!model.ready || paused || locked || quitting || smoke)return;
   timer=setTimeout(async()=>{await model.poll();schedule();},delay);
 }
-function current(){return {...model.snapshot(),auth,demo,paused,needsPair,custom:!!pictures?.portrait};}
+function canAlert(){return !paused&&!locked&&!auth&&!quitting&&!needsPair;}
+function notify(rows){
+  if(!canAlert()||alerts.prefs.mode==='off')return;
+  for(const r of rows)if(r.chatId===model.chat?.chatId&&!model.visible)boundBadge+=r.count;
+  popup.show(rows);
+}
+function scheduleAlerts(delay=alerts.delay){
+  clearTimeout(alertTimer);
+  if(!canAlert()||!alerts.searches||smoke)return;
+  const run=++alertRun;
+  alertTimer=setTimeout(async()=>{
+    const gen=alerts.generation;
+    await alerts.poll();
+    if(quitting||run!==alertRun)return;
+    if(gen!==alerts.generation){popup.clear();alertDirectory.clear();boundBadge=0;}
+    push();scheduleAlerts();
+  },delay);
+}
+function restartAlerts(){
+  alertRun++;
+  alerts.reset();popup.clear();boundBadge=0;previousUnread=model.unread;
+  scheduleAlerts(2000);
+}
+function current(){return {...model.snapshot(),alerts:alerts.state(paused),auth,demo,paused,needsPair,custom:!!pictures?.portrait};}
 function push(){
   if(!initialized||quitting)return;
   const data=current();
+  const delta=data.unread-previousUnread;
+  previousUnread=data.unread;
+  if(!data.unread)boundBadge=0;
+  if(delta>0&&canAlert()&&alerts.prefs.mode==='bound'){
+    alerts.bound(data.chat,delta).then(()=>push());
+  }
   pictures?.sync();
   panel.webContents.send('state',data);
-  pet.webContents.send('state',{...data,bots:[],messages:[]});
-  tray?.setToolTip('Violet Desk · '+(data.unread?data.unread+' 条未读':data.chat?.name||'选择机器人'));
+  const unread=canAlert()&&alerts.prefs.mode!=='off'?Math.min(boundBadge,data.unread):0;
+  pet.webContents.send('state',{prefs:data.prefs,error:data.error,paused,ready:data.ready,unread});
+  tray?.setToolTip('Violet Desk · '+(unread?unread+' 条未读':data.chat?.name||'选择机器人'));
 }
 function hide(){
   pictures.close();
@@ -69,11 +103,12 @@ function show(action){
   if(!paused && Date.now()-model.synced>4000)schedule(180);
 }
 function toggle(){if(panel.isVisible())hide();else show('chat');}
-function pause(){paused=!paused;push();schedule(paused?0:200);}
+function pause(){paused=!paused;restartAlerts();push();schedule(paused?0:200);}
 function menu(){
   const options=[
     {label:'打开对话',click:()=>show('chat')},
     {label:'角色与会话',click:()=>show('settings')},
+    {label:'消息提醒…',click:()=>show('alerts')},
     {label:paused?'继续接收消息':'暂停接收消息',click:pause},
     {type:'separator'},
     {label:'重置位置',click:()=>{placement=null;place();save(model.prefs);}},
@@ -104,7 +139,7 @@ ipcMain.on('move',(e,op)=>{
     const {x,y,width,height}=moving.pet;
     const area=screen.getDisplayNearestPoint(cursor).workArea;
     pet.setBounds(fitBounds({x:x+cursor.x-moving.cursor.x,y:y+cursor.y-moving.cursor.y,width,height},area));
-    if(panel.isVisible())align();
+    if(panel.isVisible())align();else popup.position();
   }
   if(op==='stop'){
     moving=null;
@@ -115,6 +150,10 @@ ipcMain.on('move',(e,op)=>{
 });
 ipcMain.handle('desk',async(e,op,...args)=>{
   const main=e.sender===panel.webContents;
+  if(op==='alertAction'&&e.sender===popup?.win.webContents){
+    try{await popup.action(...args);return {ok:true};}
+    catch{return {ok:false,message:'无法打开飞书。'};}
+  }
   if(op==='viewerClose'&&pictures?.viewer?.webContents===e.sender){pictures.close();return {ok:true};}
   if(op==='portrait'&&(main||e.sender===pet.webContents))return {ok:true,data:pictures.portrait};
   if(!main && (e.sender!==pet.webContents || !['toggle','settings','menu'].includes(op)))return {ok:false,message:'不支持此操作'};
@@ -128,6 +167,16 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'menu':menu();break;
       case 'settings':show('settings');break;
       case 'later':pause();break;
+      case 'tryAlert':
+        if(!locked)popup.show([{count:1}],true);
+        break;
+      case 'notificationChats':{
+        const token=args[0]||'';
+        if(auth||typeof token!=='string'||token.length>8192)throw Error('暂时无法读取会话列表。');
+        data=await model.api.notificationChats(token);
+        for(const c of data.chats)alertDirectory.add(c.chatId);
+        break;
+      }
       case 'connect':
         if(!auth){await model.connect();schedule();}
         break;
@@ -147,9 +196,21 @@ ipcMain.handle('desk',async(e,op,...args)=>{
           await model.send(args[0],args[1]);schedule(demo?550:1500);
         } else throw Error('授权尚未完成。');
         break;
-      case 'apply':
+      case 'apply':{
         if(auth)throw Error('请先完成授权。');
-        await model.apply(args[0]);setPin();place();schedule();break;
+        const next=args[1]===undefined?null:alertSettings(args[1],true);
+        if(next?.selected.some(id=>!alertDirectory.has(id)&&!alerts.prefs.selected.includes(id)))
+          throw Error('请从飞书会话列表中选择提醒对象。');
+        const oldBinding=model.prefs.binding;
+        if(args[0])await model.apply(args[0]);
+        if(next){
+          const previous=alerts.prefs;
+          alerts.prefs=next;
+          try{save(model.prefs);}catch(e){alerts.prefs=previous;throw e;}
+        }
+        if(next||(oldBinding!==model.prefs.binding&&alerts.prefs.mode==='bound'))restartAlerts();
+        setPin();place();schedule();push();break;
+      }
       case 'pair':{
         if(!needsPair||demo||auth||model.sending||model.loading)throw Error('当前无需登记。');
         if(typeof args[0]!=='string'||!/^cli_[a-zA-Z0-9]{8,48}$/.test(args[0]))throw Error('仅填写已有应用的 App ID。');
@@ -164,13 +225,14 @@ ipcMain.handle('desk',async(e,op,...args)=>{
         finally{auth=false;push();}
         break;
       }
+      case 'authorizeAlerts':
       case 'login':
         if(demo||auth||model.sending||model.loading)break;
-        auth=true;push();clearTimeout(timer);
+        auth=true;restartAlerts();alertDirectory.clear();push();clearTimeout(timer);
         try{
-          await require('./login.cjs').login(url=>shell.openExternal(url));
+          await require('./login.cjs').login(url=>shell.openExternal(url),op==='authorizeAlerts'||alerts.searches);
           await model.connect();
-        }finally{auth=false;push();schedule();}
+        }finally{auth=false;restartAlerts();push();schedule();}
         break;
       default:throw Error('不支持此操作');
     }
@@ -179,7 +241,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
     return {ok:false,message:/[\u4e00-\u9fff]/.test(e.message)&&!e.code?e.message:'操作未完成，请检查本地设置。'};
   }
 });
-app.on('before-quit',()=>{quitting=true;clearTimeout(timer);});
+app.on('before-quit',()=>{quitting=true;clearTimeout(timer);clearTimeout(alertTimer);alerts?.reset();popup?.quit();});
 app.on('window-all-closed',()=>app.quit());
 app.on('activate',()=>show('chat'));
 app.on('second-instance',()=>show('chat'));
@@ -292,6 +354,51 @@ async function check(){
   hide();model.api.answer(model.chat.chatId);await model.poll();await model.poll();
   assert.equal(model.unread,1);await shot(pet,'notice');
   show('chat');assert.equal(model.unread,0);
+  show('alerts');
+  await delay(180);
+  assert.ok(await script("!$('alerts').hidden && $('alertsEnabled').checked"));
+  await script("$('alertsMode').value='selected';$('alertsMode').dispatchEvent(new Event('change'))");
+  await delay(230);
+  assert.ok(await script("$('apply').disabled"));
+  await script("document.querySelector('.alert-chat').click();$('alertSearch').value='读书';$('alertSearch').dispatchEvent(new Event('input'))");
+  await delay(330);
+  assert.equal(await script("document.querySelector('.alert-chat')?.dataset.id"),'oc_books');
+  await script("document.querySelector('.alert-chat').click()");
+  await shot(panel,'selected-alerts');
+  await script("$('apply').click()");
+  await delay(230);
+  assert.equal(alerts.prefs.mode,'selected');
+  assert.equal(alerts.prefs.selected.length,2);
+  for(const id of ['oc_books','oc_books','oc_lin','oc_local'])model.api.answer(id);
+  await alerts.poll();await alerts.poll();
+  assert.equal(popup.rows.length,2);
+  assert.equal(popup.rows.find(r=>r.chatId==='oc_books').count,2);
+  await shot(popup.win,'alert-toast');
+  assert.ok(await popup.win.webContents.executeJavaScript("document.querySelectorAll('#rows button.row').length===2"));
+  await popup.win.webContents.executeJavaScript("document.querySelector('#rows button.row').click()");
+  await delay(160);assert.equal(popup.rows.length,1);
+  assert.equal(model.prefs.binding,recipient);
+  await popup.win.webContents.executeJavaScript("document.getElementById('settings').click()");
+  await delay(180);
+  await script("$('alertsMode').value='all';$('alertsMode').dispatchEvent(new Event('change'));$('apply').click()");
+  await delay(200);
+  assert.equal(alerts.prefs.mode,'all');
+  model.api.answer('oc_silent');model.api.answer('oc_local');
+  await alerts.poll();push();
+  assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');
+  show('alerts');
+  await shot(panel,'all-alerts');
+  await script("$('alertsEnabled').click();$('apply').click()");
+  await delay(300);
+  assert.equal(alerts.prefs.mode,'off');assert.equal(popup.win.isVisible(),false);
+  show('alerts');await delay(180);
+  await script("$('alertTry').click()");
+  await shot(popup.win,'alert-preview');assert.ok(popup.sample);
+  await popup.win.webContents.executeJavaScript("document.getElementById('close').click()");
+  await delay(180);assert.equal(popup.win.isVisible(),false);
+  powerMonitor.emit('lock-screen');powerMonitor.emit('suspend');powerMonitor.emit('resume');
+  assert.ok(locked);assert.ok(!canAlert());assert.ok(!popup.win.isVisible());
+  powerMonitor.emit('unlock-screen');assert.ok(!locked);
   console.log('Desktop smoke passed.');app.quit();
 }
 async function boot(){
@@ -301,10 +408,14 @@ async function boot(){
     if(prefs.character==='violet'&&prefs.size===180)prefs.size=224;
   }
   model=new Session(demo?new Demo():new Feishu(),prefs,push,save);
+  alerts=new Alerts(model.api,prefs.alerts,notify);
   session.defaultSession.setPermissionRequestHandler((wc,permission,callback)=>callback(false));
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);
   pet=create('pet',petSize());panel=create('panel',{width:426,height:638});
   pictures=new Pictures(model,panel,demo);
+  popup=new Toast(pet,()=>model.prefs.character+model.prefs.skins[model.prefs.character],
+    id=>{if(!demo&&canAlert())return shell.openExternal('https://applink.feishu.cn/client/chat/open?openChatId='+encodeURIComponent(id));},
+    ()=>show('alerts'));
   if(!pictures.portrait && model.prefs.skins.violet==='custom')model.prefs.skins.violet=2;
   const icon=nativeImage.createFromPath(asset('tray.png'));
   if(!icon.isEmpty()){
@@ -314,15 +425,24 @@ async function boot(){
   for(const win of [pet,panel])win.webContents.on('console-message',details=>{
     if(smoke && details.level==='error')console.error(details.message);
   });
-  await Promise.all([pet.loadFile(path.join(__dirname,'../ui/pet.html')),panel.loadFile(path.join(__dirname,'../ui/index.html'))]);
+  await Promise.all([popup.load(),pet.loadFile(path.join(__dirname,'../ui/pet.html')),panel.loadFile(path.join(__dirname,'../ui/index.html'))]);
   initialized=true;pet.showInactive();show('chat');
   screen.on('display-removed',place);screen.on('display-metrics-changed',place);
-  for(const ev of ['suspend','lock-screen']) powerMonitor.on(ev,()=>{locked=true;pictures.close();clearTimeout(timer);});
-  for(const ev of ['resume','unlock-screen'])powerMonitor.on(ev,()=>{locked=false;schedule(400);});
+  // Resume can occur before unlock. Wait for both conditions before revealing any names.
+  const blockers=new Set();
+  for(const [stop,start] of [['suspend','resume'],['lock-screen','unlock-screen']]){
+    powerMonitor.on(stop,()=>{
+      blockers.add(stop);locked=true;pictures.close();clearTimeout(timer);restartAlerts();
+    });
+    powerMonitor.on(start,()=>{
+      blockers.delete(stop);locked=blockers.size>0;
+      if(!locked){schedule(400);restartAlerts();}
+    });
+  }
   if(!demo) {
     try{needsPair=!await configured();}catch{needsPair=false;}
   }
-  await model.connect();schedule();
+  await model.connect();schedule();scheduleAlerts(2000);
   if(smoke)await check();
 }
 if(!app.requestSingleInstanceLock())app.quit();

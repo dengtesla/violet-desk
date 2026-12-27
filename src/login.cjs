@@ -83,14 +83,15 @@ function execute(exe, args, open) {
   });
 }
 
-async function login(open) {
+async function login(open,withAlerts=false) {
   if (busy) throw new Error('飞书授权正在进行中，请在浏览器中完成确认。');
   if (typeof open !== 'function') throw new Error('缺少系统浏览器。');
   busy = true;
   try {
     const exe = resolveCli();
     await execute(exe, ['config', 'show']);
-    await execute(exe, ['auth', 'login', '--scope', SCOPES, '--json'], open);
+    const scopes=withAlerts?SCOPES+' search:message im:message.group_msg:get_as_user':SCOPES;
+    await execute(exe, ['auth', 'login', '--scope', scopes, '--json'], open);
   } finally {
     busy = false;
   }

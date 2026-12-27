@@ -233,6 +233,79 @@ class Feishu {
     if (!this.#allowed.has(chatId)) throw new Error('请先选择已验证的机器人单聊。');
   }
 
+  // Alert discovery never grants permission to view or send in a conversation.
+  // Keep it independent of both the private bot allowlist and the image cache.
+  async notificationChats(token = '') {
+    if (typeof token !== 'string' || token.includes('\0')) throw new Error(INCOMPLETE);
+    const args = ['im', '+chat-list', '--types', 'p2p,group', '--sort', 'active_time', '--page-size', '100'];
+    if (token) args.push('--page-token', token);
+    const page = await this.#request(args);
+    if (!Array.isArray(page.chats)) throw new Error(INVALID);
+    const next = page.has_more ? page.page_token : '';
+    if (page.has_more && (typeof next !== 'string' || !next || next === token)) throw new Error(INCOMPLETE);
+    const chats = new Map();
+    for (const row of page.chats) {
+      const chatId = row?.chat_id;
+      if (typeof chatId !== 'string' || !/^oc_[A-Za-z0-9_-]+$/.test(chatId)) continue;
+      let kind;
+      if (['group', 'topic'].includes(row.chat_mode)) kind = 'group';
+      else if (row.chat_mode === 'p2p' && ['app', 'bot'].includes(row.p2p_target_type)) kind = 'bot';
+      else if (row.chat_mode === 'p2p' && row.p2p_target_type === 'user') kind = 'user';
+      else continue;
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      chats.set(chatId, { chatId, name: name || (kind === 'group' ? '飞书群聊' : '飞书单聊'), kind });
+    }
+    return { chats: [...chats.values()], token: next };
+  }
+
+  async notificationUser() {
+    try {
+      const proc = await this.#run(this.#exe, ['--profile', this.#profile, 'auth', 'status', '--json'], '');
+      const status = parse(proc.stdout);
+      const id = status?.identities?.user?.openId;
+      if (proc.code === 0 && status?.ok !== false && Number(status?.code ?? 0) === 0 &&
+          typeof id === 'string' && /^ou_[A-Za-z0-9_-]+$/.test(id)) return id;
+    } catch { /* Never propagate a CLI diagnostic containing account details. */ }
+    throw new Error('未能确认当前飞书账号，请检查个人授权。');
+  }
+
+  async unmuted(chatIds, strict = false) {
+    const ids = [...new Set(chatIds)].filter(id => typeof id === 'string' && /^oc_[A-Za-z0-9_-]+$/.test(id));
+    const allowed = new Set();
+    for (let i = 0; i < ids.length; i += 10) {
+      const batch = ids.slice(i, i + 10);
+      try {
+        const data = await this.#request(['im', 'chat.user_setting', 'batch_query', '--data', '-'],
+          JSON.stringify({ chat_ids: batch }));
+        if (!Array.isArray(data.items) || (data.invalid_ids != null && !Array.isArray(data.invalid_ids))) throw Error(INVALID);
+        const invalid = new Set((data.invalid_ids||[]).map(v=>typeof v==='string'?v:v?.id));
+        for (const id of batch) {
+          const rows = data.items.filter(row => row?.chat_id === id);
+          if (!invalid.has(id) && rows.length === 1 && rows[0].is_muted === false) allowed.add(id);
+        }
+      } catch (error) {
+        if (strict) throw error;
+        // Unknown mute status must suppress notifications, never enable them.
+      }
+    }
+    return allowed;
+  }
+
+  // Internal calls for the main-process alert worker only. Do not expose raw
+  // search results, message contents or batch metadata through renderer IPC.
+  async notificationSearch({ start, end, chatIds, token }) {
+    const params = { page_size: 50, ...(token ? { page_token: token } : {}) };
+    const filter = { time_range: { start_time: start, end_time: end },
+      ...(chatIds?.length ? { chat_ids: chatIds } : {}) };
+    return this.#request(['api', 'POST', '/open-apis/im/v1/messages/search',
+      '--params', JSON.stringify(params), '--data', '-'], JSON.stringify({ query: '', filter }));
+  }
+
+  async notificationNames(chatIds) {
+    return this.#request(['api', 'POST', '/open-apis/im/v1/chats/batch_query', '--data', '-'],
+      JSON.stringify({ chat_ids: chatIds }));
+  }
+
   async bots() {
     // Only the verified bot directory crosses the main process boundary. Do not
     // fetch any message history during discovery, even to fill missing names.

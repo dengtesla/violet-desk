@@ -15,6 +15,8 @@
 <symbol id="plane" viewBox="0 0 24 24"><path d="M21 3 3 10l8.5 2.5L14 21zM11.5 12.5 21 3"/></symbol>
 <symbol id="target" viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4zm4 5h8m-8 3h5"/></symbol>
 <symbol id="power" viewBox="0 0 24 24"><path d="M12 3v9M6 6a9 9 0 1 0 12 0"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 5-2 8h16c0-3-2-3-2-8a6 6 0 0 0-6-6ZM10 20q2 2 4 0"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6"/></symbol>
 </defs></svg>
 <main id="window">
 <header id="bar">
@@ -69,7 +71,8 @@
 </section>
 <section id="preferences" hidden>
   <div class="tabs"><button id="back" class="icon" title="返回对话"><svg><use href="#arrow"/></svg></button>
-   <button class="tab selected" id="tabLook">角色衣橱</button><button class="tab" id="tabAccount">会话与偏好</button></div>
+   <button class="tab selected" id="tabLook">角色衣橱</button><button class="tab" id="tabAccount">会话与偏好</button>
+   <button class="tab" id="tabAlerts">消息提醒</button></div>
   <div class="pages">
     <div id="look">
       <div class="choices">
@@ -99,11 +102,53 @@
         <div class="line"><input id="appId" maxlength="52" autocomplete="off" placeholder="App ID · cli_ 开头"><button id="pair">登记本机</button></div>
       </div>
       <h3>绑定飞书机器人单聊</h3><select id="recipient" aria-label="收件人"></select>
-      <p id="note">只同步所选会话。切换收件人后，草稿会按会话分开保留。</p>
+      <p id="note">桌宠对话只发给这个机器人。切换收件人后，草稿会按会话分开保留。</p>
       <div class="line"><label for="interval">收起时检查消息</label><select id="interval"><option value="15">每 15 秒</option><option value="30">每 30 秒</option><option value="45">每 45 秒</option><option value="60">每分钟</option><option value="120">每 2 分钟</option></select></div>
       <div class="line"><label for="pinned">窗口保持置顶</label><input id="pinned" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.3.1</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.4.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+    </div>
+    <div id="alerts" hidden>
+      <div class="alert-head">
+        <span class="bell"><svg aria-hidden="true"><use href="#bell"/></svg></span>
+        <label for="alertsEnabled">飞书消息提醒<small>开启后定期检查，静音会话不提醒</small></label>
+        <input id="alertsEnabled" type="checkbox" role="switch">
+      </div>
+      <div id="alertScope" hidden>
+        <label for="alertsMode">提醒范围</label>
+        <select id="alertsMode">
+          <option value="all">全部未静音会话</option>
+          <option value="selected">指定会话</option>
+          <option value="bound">当前机器人</option>
+        </select>
+      </div>
+      <div id="alertPicker" hidden>
+        <label class="alert-search">
+          <svg aria-hidden="true"><use href="#search"/></svg>
+          <input id="alertSearch" type="search" placeholder="搜索单聊、机器人或群聊" aria-label="搜索提醒会话" autocomplete="off">
+        </label>
+        <div class="alert-selection">
+          <span id="alertCount"></span><div id="alertSelected"></div>
+          <button id="alertClear">清空</button>
+        </div>
+        <div id="alertResults" role="group" aria-label="会话列表"></div>
+        <div class="alert-progress">
+          <small id="alertProgress" role="status"></small>
+          <button id="alertMore" hidden>加载更多</button>
+        </div>
+      </div>
+      <div class="alert-health">
+        <div>
+          <strong id="alertStatus" role="status"></strong>
+          <small id="alertSynced"></small>
+        </div>
+        <button id="alertTry">试试提醒</button>
+      </div>
+      <div id="alertProblem" hidden>
+        <span id="alertError" role="alert"></span>
+        <button id="alertAuthorize">授权飞书</button>
+      </div>
+      <p id="alertInfo">提醒隐藏消息正文，点击后在飞书打开对应会话。提醒可单独关闭，聊天收件人不变。</p>
     </div>
   </div>
   <div class="save"><div id="summary"></div><button id="apply">应用设置</button></div>

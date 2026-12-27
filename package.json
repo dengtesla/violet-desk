@@ -1,7 +1,7 @@
 {
   "name": "violet-desk",
   "productName": "Violet Desk",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A small, characterful desktop companion for Feishu bot conversations.",
   "private": true,
   "license": "UNLICENSED",

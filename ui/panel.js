@@ -1,5 +1,6 @@
 'use strict';
 let state, draft, currentId='', previous='', toastTimer, submitting=false;
+let alertDraft, savedAlerts, alertDirectory, lastMode='all', saving=false, alertAuth=false;
 const drafts=new Map();
 const photos=new IntersectionObserver(entries=>{
   for(const e of entries)if(e.isIntersecting){
@@ -122,7 +123,12 @@ function render(next){
   $('auth').disabled=auth||loading||sending||demo||state.needsPair;
   $('auth').textContent=auth?'等待授权…':'重新授权飞书';
   $('pause').textContent=paused?'继续接收消息':'暂停接收消息';
-  $('apply').disabled=loading||sending||auth;
+  if(draft && !saving && !alertsChanged() && !sameAlerts(savedAlerts,alertConfig(state.alerts))){
+    beginAlerts();
+    if(!$('alerts').hidden)paintAlerts();
+  }
+  updateApply();
+  if(draft && !$('alerts').hidden)alertHealth();
   if(draft && !loading && $('recipient').dataset.ids!==JSON.stringify(state.bots))fillLists();
 }
 function fillLists(){
@@ -145,6 +151,147 @@ function updateSummary(){
   const b=state.bots.find(b=>b.chatId===$('recipient').value);
   $('summary').textContent=b?($('recipient').value===currentId?'收件人不变 · ':'切换到 · ')+b.name:'未绑定收件人';
   $('apply').textContent=b&&b.chatId!==currentId?'确认切换':'应用设置';
+  if(alertDraft?.mode==='selected'&&!alertDraft.selected.length)$('summary').textContent='请至少选择一个提醒会话';
+  else if(!$('alerts').hidden&&(!b||b.chatId===currentId)){
+    $('summary').textContent=alertDraft.mode==='off'?'不显示飞书提醒':alertDraft.mode==='selected'?'提醒 · 已选 '+alertDraft.selected.length+' 个会话':'提醒 · '+$('alertsMode').selectedOptions[0].textContent;
+  }
+  updateApply();
+}
+function updateApply(){
+  const invalid=alertDraft?.mode==='selected'&&!alertDraft.selected.length;
+  $('apply').disabled=Boolean(saving||alertAuth||state.loading||state.sending||state.auth||invalid);
+}
+function alertConfig(raw){
+  return {mode:raw?.mode||'off',selected:[...new Set(raw?.selected||[])]};
+}
+function sameAlerts(a,b){
+  if(a.mode!==b.mode||a.selected.length!==b.selected.length)return false;
+  const ids=new Set(a.selected);
+  return b.selected.every(id=>ids.has(id));
+}
+function alertsChanged(){return !!alertDraft&&!sameAlerts(savedAlerts,alertDraft);}
+function newDirectory(){
+  return {rows:new Map(),seen:new Set(),token:'',loaded:false,busy:false,error:'',limit:60};
+}
+function beginAlerts(){
+  savedAlerts=alertConfig(state.alerts);
+  alertDraft=structuredClone(savedAlerts);
+  lastMode=alertDraft.mode==='off'?'all':alertDraft.mode;
+  alertDirectory=newDirectory();
+  $('alertSearch').value='';
+}
+function alertHealth(){
+  const live=state.alerts||{};
+  const enabled=alertDraft.mode!=='off';
+  const error=alertDraft.mode==='selected'&&alertDirectory.error||live.error||'';
+  const current=live.status||(enabled?'等待检查新消息':'提醒已关闭');
+  $('alertStatus').textContent=current+(alertsChanged()?' · 有待应用的更改':'');
+  $('alertSynced').textContent=live.synced?'上次检查 · '+new Date(live.synced).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'';
+  $('alertProblem').hidden=!error;
+  $('alertError').textContent=error;
+  $('alertAuthorize').disabled=Boolean(alertAuth||state.auth||state.loading||state.needsPair);
+  $('alertAuthorize').textContent=alertAuth||state.auth?'授权中…':'授权飞书';
+}
+function paintAlerts(){
+  const enabled=alertDraft.mode!=='off';
+  $('alertsEnabled').checked=enabled;
+  $('alertScope').hidden=!enabled;
+  $('alertsMode').value=enabled?alertDraft.mode:lastMode;
+  $('alertPicker').hidden=alertDraft.mode!=='selected';
+  if(!$('alertPicker').hidden){
+    showAlertRows();
+    loadAlertPage();
+  }
+  alertHealth();
+  updateSummary();
+}
+function alertName(id){
+  const chat=alertDirectory.rows.get(id);
+  if(!chat)return alertDirectory.busy||!alertDirectory.loaded||alertDirectory.token?'正在查找…':'未找到的会话 · '+id.slice(-6);
+  return alertDirectory.duplicates.has(chat.kind+'\n'+chat.name)?chat.name+' · '+id.slice(-6):chat.name;
+}
+function showSelection(){
+  const selected=new Set(alertDraft.selected);
+  $('alertCount').textContent='已选 '+selected.size;
+  $('alertClear').disabled=!selected.size;
+  const chips=alertDraft.selected.map(id=>{
+    const name=alertName(id);
+    const chip=document.createElement('button'),label=document.createElement('span');
+    label.textContent=name;
+    chip.className='alert-chip';chip.append(label);
+    chip.title='取消选择「'+name+'」';chip.setAttribute('aria-label',chip.title);
+    chip.onclick=()=>toggleAlert(id);
+    return chip;
+  });
+  $('alertSelected').replaceChildren(...chips);
+  for(const row of $('alertResults').children)row.setAttribute('aria-pressed',String(selected.has(row.dataset.id)));
+  updateSummary();
+}
+function toggleAlert(id){
+  const ids=new Set(alertDraft.selected);
+  const adding=!ids.has(id);
+  if(adding)ids.add(id);else ids.delete(id);
+  alertDraft.selected=[...ids];
+  showSelection();alertHealth();
+  if(adding)$('alertSelected').scrollLeft=$('alertSelected').scrollWidth;
+}
+function alertQuery(){return $('alertSearch').value.trim().toLocaleLowerCase();}
+function showAlertRows(){
+  const dir=alertDirectory,query=alertQuery(),results=$('alertResults');
+  const labels={bot:'机器人',group:'群聊',user:'单聊'};
+  const seen=new Set();
+  dir.duplicates=new Set();
+  const matches=[...dir.rows.values()].filter(chat=>{
+    const key=chat.kind+'\n'+chat.name;
+    if(seen.has(key))dir.duplicates.add(key);
+    seen.add(key);
+    return chat.name.toLocaleLowerCase().includes(query)||labels[chat.kind]?.includes(query);
+  });
+  const rows=matches.slice(0,dir.limit).map(chat=>{
+    const row=document.createElement('button'),label=document.createElement('span'),type=document.createElement('small');
+    row.className='alert-chat';row.dataset.id=chat.chatId;
+    row.title=label.textContent=alertName(chat.chatId);
+    type.textContent=labels[chat.kind]||'会话';
+    row.append(label,type);
+    row.onclick=()=>toggleAlert(chat.chatId);
+    return row;
+  });
+  const previous=results.scrollTop;
+  results.replaceChildren(...rows);results.scrollTop=previous;
+  showSelection();
+  const moreLocal=dir.hasHiddenRows=matches.length>dir.limit;
+  $('alertMore').hidden=!moreLocal&&!dir.token&&!dir.error;
+  $('alertMore').disabled=dir.busy&&!moreLocal;
+  $('alertMore').textContent=moreLocal?'显示更多':dir.error?'重试':'加载更多';
+  $('alertProgress').textContent=dir.busy?(query?'正在搜索更多会话…':'正在载入会话…'):
+    dir.error?'会话未加载完整':matches.length?(query?'找到 ':'已载入 ')+matches.length+' 个会话':
+    query?'没有匹配的会话':dir.loaded?'暂无可选会话':'';
+}
+function pickerVisible(){return alertDraft?.mode==='selected'&&!$('alerts').hidden;}
+async function loadAlertPage(manual=false){
+  const dir=alertDirectory;
+  if(!pickerVisible()||dir.busy||dir.error&&!manual)return;
+  // Fetch a page on demand. Keep searching later pages while a filter is
+  // active, or until previously selected IDs have names. Cache only in this draft.
+  while(dir===alertDirectory && pickerVisible()){
+    const unresolved=alertDraft.selected.some(id=>!dir.rows.has(id));
+    if(dir.loaded&&(!dir.token||!manual&&!alertQuery()&&!unresolved))return;
+    manual=false;
+    dir.busy=true;dir.error='';showAlertRows();alertHealth();
+    try{
+      const page=await desk.notificationChats(dir.token);
+      if(dir!==alertDirectory)return;
+      const next=page.token||'';
+      if(next&&dir.seen.has(next))throw Error('会话列表分页异常，请重试。');
+      if(next)dir.seen.add(next);
+      for(const chat of page.chats)dir.rows.set(chat.chatId,chat);
+      dir.token=next;dir.loaded=true;
+    }catch(e){dir.error=e.message||'读取会话列表失败。';}
+    finally{dir.busy=false;}
+    if(dir!==alertDirectory||!pickerVisible())return;
+    showAlertRows();alertHealth();
+    if(dir.error)return;
+  }
 }
 function paint(){
   theme(draft);
@@ -171,23 +318,68 @@ function paint(){
   });
   document.querySelectorAll('[data-size]').forEach(el=>el.classList.toggle('selected',Number(el.dataset.size)===draft.size));
 }
-function preferences(look){
+function preferences(tab){
   if(!state)return;
-  if(!draft){draft=structuredClone(state.prefs);fillLists();}
+  if(!draft){draft=structuredClone(state.prefs);beginAlerts();fillLists();}
   $('chat').hidden=true;$('preferences').hidden=false;
-  $('look').hidden=!look;$('account').hidden=look;
-  $('tabLook').classList.toggle('selected',look);$('tabAccount').classList.toggle('selected',!look);
+  for(const page of ['Look','Account','Alerts']){
+    $(page.toLowerCase()).hidden=tab!==page;
+    $('tab'+page).classList.toggle('selected',tab===page);
+  }
+  document.querySelector('.pages').scrollTop=0;
+  if(tab==='Alerts')paintAlerts();
+  else updateSummary();
   paint();
   if(state.custom&&!portraitData)desk.portrait().then(data=>{portraitData=data;if(draft)paint();});
 }
 function back(){
   if(!state)return;
+  alertDraft=savedAlerts=alertDirectory=null;
+  $('alertResults').replaceChildren();$('alertSelected').replaceChildren();$('alertSearch').value='';
   draft=null;$('preferences').hidden=true;$('chat').hidden=false;
   render(state);requestAnimationFrame(goBottom);
 }
-on('wardrobe',()=>preferences(true));on('settings',()=>preferences(false));
-on('binding',()=>preferences(false));on('back',back);
-on('tabLook',()=>preferences(true));on('tabAccount',()=>preferences(false));
+on('wardrobe',()=>preferences('Look'));on('settings',()=>preferences('Account'));
+on('binding',()=>preferences('Account'));on('back',back);
+for(const page of ['Look','Account','Alerts'])on('tab'+page,()=>preferences(page));
+$('alertsEnabled').onchange=()=>{
+  alertDraft.mode=$('alertsEnabled').checked?lastMode:'off';
+  paintAlerts();
+};
+$('alertsMode').onchange=()=>{
+  lastMode=alertDraft.mode=$('alertsMode').value;
+  paintAlerts();
+};
+$('alertSearch').oninput=()=>{
+  alertDirectory.limit=60;$('alertResults').scrollTop=0;
+  showAlertRows();loadAlertPage();
+};
+on('alertClear',()=>{alertDraft.selected=[];showSelection();alertHealth();});
+on('alertMore',()=>{
+  alertDirectory.limit+=60;
+  if(alertDirectory.hasHiddenRows)showAlertRows();
+  else return loadAlertPage(true);
+});
+on('alertTry',async()=>{
+  $('alertTry').disabled=true;
+  try{await desk.tryAlert();}
+  finally{$('alertTry').disabled=false;}
+});
+on('alertAuthorize',async()=>{
+  const editing=draft;
+  alertAuth=true;alertHealth();updateApply();
+  try{
+    await desk.authorizeAlerts();
+    if(!draft||draft!==editing)return;
+    alertDirectory=newDirectory();
+    if(!$('alerts').hidden)paintAlerts();
+    toast('授权已完成。');
+  }finally{
+    alertAuth=false;
+    if(draft)alertHealth();
+    updateApply();
+  }
+});
 document.querySelectorAll('[data-char]').forEach(el=>el.onclick=()=>{draft.character=el.dataset.char;paint();});
 document.querySelectorAll('[data-size]').forEach(el=>el.onclick=()=>{draft.size=Number(el.dataset.size);paint();});
 for(const [i,id] of ['one','two'].entries())on(id,()=>{draft.skins[draft.character]=i;paint();});
@@ -203,19 +395,22 @@ on('custom',()=>{if(!state.custom)return choosePortrait();draft.skins.violet='cu
 on('replace',choosePortrait);
 $('recipient').onchange=updateSummary;
 on('apply',async()=>{
-  if(state.bots.length&&!$('recipient').value){preferences(false);throw Error('请选择收件人。');}
+  if(alertDraft.mode==='selected'&&!alertDraft.selected.length){
+    preferences('Alerts');throw Error('请至少选择一个提醒会话。');
+  }
+  if(state.bots.length&&!$('recipient').value&&!alertsChanged()){preferences('Account');throw Error('请选择收件人。');}
   draft.binding=$('recipient').value||state.prefs.binding;
   draft.interval=Number($('interval').value);draft.pinned=$('pinned').checked;
-  $('apply').disabled=true;
-  try{await desk.apply(draft);back();}
-  finally{$('apply').disabled=false;}
+  saving=true;updateApply();
+  try{await desk.apply(draft,alertsChanged()?alertConfig(alertDraft):undefined);back();}
+  finally{saving=false;updateApply();}
 });
 on('auth',async()=>{await desk.login();toast('已完成授权，请核对绑定的会话。');});
 on('pair',async()=>{if(await desk.pair($('appId').value.trim())){$('appId').value='';toast('已登记本机，请继续授权飞书。');}});
 on('pause',()=>desk.later());
 on('quit',()=>desk.quit());on('hide',()=>desk.hide());
 on('link',()=>desk.openChat());on('past',()=>desk.reveal());
-on('repair',()=>state.paused?desk.later():state.needsPair?preferences(false):desk.connect());
+on('repair',()=>state.paused?desk.later():state.needsPair?preferences('Account'):desk.connect());
 on('refresh',async()=>{await desk.refresh(); if(!state.error)toast('已检查新消息');});
 on('bottom',goBottom);$('scroll').onscroll=()=>{if(nearEnd())$('bottom').hidden=true;};
 async function send(){
@@ -240,6 +435,6 @@ $('text').addEventListener('keydown',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(draft)back();else desk.hide();}});
 draggable($('bar'));
-desk.onAction(action=>{if(action==='settings')preferences(true);else back();});
+desk.onAction(action=>{if(action==='settings')preferences('Look');else if(action==='alerts')preferences('Alerts');else back();});
 desk.listen(render);
 desk.snapshot().then(data=>{if(!state)render(data);});
