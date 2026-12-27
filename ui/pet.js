@@ -2,7 +2,7 @@
 let count=0,tick,character='violet',taps=[],phrase=0;
 const comments={
   violet:['把书签留在这页。','谜底就藏在细节里。','来一块小蛋糕吗？','别打扰我看书呀。'],
-  ember:['今天的信，我来送。','来信了我就叫你。','走，去看看邮箱。','帽子要掉啦！']
+  ember:['等等……再想一步。','还有机会翻盘！','别急着亮底牌。','别戳了，快想出解法了！']
 };
 function say(text,duration=2600,mail=false){
   if(!mail&&count&&!$('notice').hidden)return;
@@ -36,12 +36,12 @@ desk.listen(data=>{
 function grabPet(){
   expression('pull');
   $('pet').classList.add('moving');
-  say(character==='violet'?'带我去哪里？':'准备出发！',10000);
+  say(character==='violet'?'带我去哪里？':'喂！这次又去哪儿？',10000);
 }
 function dropPet(){
   expression('land');
   $('pet').classList.remove('moving');
-  say(character==='violet'?'这里适合读书。':'新地址记住啦。');
+  say(character==='violet'?'这里适合读书。':'好，就从这里翻盘。');
 }
 draggable($('pet'),e=>{
   if(e?.shiftKey)react();else {expression('idle');desk.toggle();}

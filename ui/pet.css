@@ -9,8 +9,8 @@ body{height:100vh;position:relative;display:grid;justify-items:center}
 :root[data-palette=violetarmchair] #art>*{top:-7%;height:107%}
 #pet.moving #tag{background:var(--accent)}
 #pet.moving .shadow{background:transparent;outline:2px dashed var(--shade);filter:none}
-:root[data-palette^="ember"] #figure{animation:float 4s ease-in-out infinite}
-:root[data-palette^="ember"] #pet:hover #figure{animation:joy .6s ease-in-out}
+:root[data-palette^="ember"] #figure{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 3px 3px #131e2242)}
+:root[data-palette^="ember"] .shadow{left:29%;right:29%;height:7px}
 #pet:focus-visible #tag{border-color:var(--accent)}
 #badge{position:absolute;right:7%;top:5%;height:26px;padding:0 6px;min-width:26px;background:#cf4059;border:2px solid white;border-radius:14px;color:white;box-shadow:0 2px 7px #5019413a;font-size:13px}
 #tag{display:inline-flex;align-items:center;gap:6px;padding:1px 11px;border-radius:14px;background:var(--ink);color:#fff;box-shadow:0 2px 5px #25173b25;border:1px solid #ffffffd0;font-size:12px;font-weight:600}
@@ -19,5 +19,3 @@ i{background:#79dda7;width:6px;height:6px;border-radius:50%}
 .shadow{position:absolute;bottom:28px;left:22%;right:22%;height:13px;border-radius:100%;background:#29184245;filter:blur(4px)}
 #notice{position:absolute;top:5px;border:1px solid var(--edge);background:var(--white);padding:8px 14px;border-radius:16px;font-size:13px;font-weight:600;max-width:95%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 4px 9px #2c224427;cursor:pointer;animation:enter .24s ease-out}
 @keyframes enter{from{transform:translateY(9px);opacity:.2}}
-@keyframes joy{0%,100%{transform:rotate(0)}45%{transform:translateY(-8px) rotate(-5deg)}75%{transform:rotate(3deg)}}
-@keyframes float{0%,100%{transform:translateY(-1px)}50%{transform:translateY(-6px)}}

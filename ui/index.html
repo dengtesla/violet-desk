@@ -43,6 +43,13 @@
         <path d="M54 101q0 12 10 13-10 1-10 13-1-12-10-13 9-1 10-13M233 41q0 10 10 11-10 1-10 11-1-10-10-11 9-1 10-11" fill="#e9ac4e"/>
         <path d="M222 136q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9M77 74q0 6 6 7-6 1-6 7-1-6-6-7 5-1 6-7" fill="currentColor"/>
        </svg>
+       <svg viewBox="0 0 300 186" class="cards" fill="none" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="1.25">
+         <g transform="rotate(-19 112 98)"><rect x="65" y="35" width="94" height="130" rx="8" fill="var(--white)"/><rect x="70" y="40" width="84" height="120" rx="5"/><path d="M81 47l6 9-6 9-6-9z" fill="currentColor"/></g>
+         <g transform="rotate(19 188 98)"><rect x="141" y="35" width="94" height="130" rx="8" fill="var(--white)"/><rect x="146" y="40" width="84" height="120" rx="5"/><path d="M218 47l6 9-6 9-6-9z" fill="currentColor"/></g>
+        </g>
+        <path d="M47 111l6 10-6 10-6-10zM254 65l6 10-6 10-6-10z" fill="#d1a043"/>
+       </svg>
        <img class="actor" src="../assets/originals/library.png">
       </div>
       <h2 id="greet">书梯上的维多利加</h2>
@@ -67,14 +74,17 @@
     <div id="look">
       <div class="choices">
         <button data-char="violet" class="choice"><img src="../assets/originals/library.png" alt=""><strong>维多利加</strong><small>GOSICK</small></button>
-        <button data-char="ember" class="choice"><img src="../assets/characters/ember.svg" alt=""><strong>开司</strong><small>旅途邮差</small></button>
+        <button data-char="ember" class="choice"><img src="../assets/characters/kaiji-plaid.png" alt=""><strong>&#x4F0A;&#x85E4;开司</strong><small>赌博默示录</small></button>
       </div>
       <div class="skin-label"><h3>角色皮肤</h3><button id="original">查看完整原图 ↗</button></div>
       <div id="originals" class="choices">
         <button class="swatch" id="library"><img src="../assets/originals/library-avatar.png" alt="">书梯</button>
         <button class="swatch" id="armchair"><img src="../assets/originals/armchair-avatar.png" alt="">扶手椅</button>
       </div>
-      <div class="choices" id="skins"><button class="swatch" id="one"><i></i><span></span></button><button class="swatch" id="two"><i></i><span></span></button></div>
+      <div class="choices" id="skins">
+        <button class="swatch" id="one"><i></i><img src="../assets/characters/kaiji-plaid-avatar.png" alt=""><span></span></button>
+        <button class="swatch" id="two"><i></i><img src="../assets/characters/kaiji-jacket-avatar.png" alt=""><span></span></button>
+      </div>
       <div class="choices" id="extra">
         <button class="swatch" id="atelier"><i></i>绘本 · 藏书阁</button>
         <button class="swatch" id="custom">＋ 导入本机立绘</button>
@@ -93,7 +103,7 @@
       <div class="line"><label for="interval">收起时检查消息</label><select id="interval"><option value="15">每 15 秒</option><option value="30">每 30 秒</option><option value="45">每 45 秒</option><option value="60">每分钟</option><option value="120">每 2 分钟</option></select></div>
       <div class="line"><label for="pinned">窗口保持置顶</label><input id="pinned" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.3.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.3.1</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
   </div>
   <div class="save"><div id="summary"></div><button id="apply">应用设置</button></div>

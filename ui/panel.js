@@ -158,7 +158,8 @@ function paint(){
   $('skins').classList.toggle('ember',c==='ember');
   $('extra').hidden=c!=='violet';
   $('originals').hidden=c!=='violet';
-  $('original').hidden=c!=='violet'||!['library','armchair'].includes(draft.skins.violet);
+  $('original').hidden=c==='violet'&&!['library','armchair'].includes(draft.skins.violet);
+  $('original').textContent=c==='ember'?'放大查看立绘 ↗':'查看完整原图 ↗';
   for(const id of ['library','armchair'])$(id).classList.toggle('selected',draft.skins.violet===id);
   $('atelier').classList.toggle('selected',draft.skins.violet===2);
   $('custom').classList.toggle('selected',draft.skins.violet==='custom');
@@ -192,7 +193,7 @@ document.querySelectorAll('[data-size]').forEach(el=>el.onclick=()=>{draft.size=
 for(const [i,id] of ['one','two'].entries())on(id,()=>{draft.skins[draft.character]=i;paint();});
 on('atelier',()=>{draft.skins.violet=2;paint();});
 for(const id of ['library','armchair'])on(id,()=>{draft.skins.violet=id;paint();});
-on('original',()=>desk.original(draft.skins.violet));
+on('original',()=>desk.original(draft.character==='ember'?chars.ember.art[draft.skins.ember]:draft.skins.violet));
 async function choosePortrait(){
   const data=await desk.pickPortrait();
   if(!data||!draft)return;

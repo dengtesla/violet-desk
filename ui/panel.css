@@ -31,6 +31,9 @@ section{flex:1;min-height:0;display:flex;flex-direction:column}
 #empty{text-align:center;padding-top:5px}
 .sky{position:relative;width:94%;height:clamp(128px,29vh,190px);margin:0 auto 8px;display:grid;place-items:center}
 .skyline{position:absolute;width:100%;height:100%;color:var(--shade)}
+.cards,:root[data-palette^=ember] .skyline{display:none}
+:root[data-palette^=ember] .cards{display:block;position:absolute;width:100%;height:100%;color:var(--shade)}
+:root[data-palette^=ember] .sky img{height:100%;width:auto}
 .sky img{height:95%;position:absolute;filter:var(--tint) drop-shadow(0 4px 5px #55407d18)}
 h2{font-size:18px;letter-spacing:.7px}
 p{font-size:12px;color:var(--dim);line-height:1.7}
@@ -51,13 +54,14 @@ p{font-size:12px;color:var(--dim);line-height:1.7}
 #extra i{background:linear-gradient(135deg,#f7d595 48%,#343048 49%)}
 #replace{font-size:12px;color:var(--deep);margin:5px auto 0}
 #look .choice img{height:99px}
+#look .choice[data-char=ember] img{width:87px;object-fit:cover;object-position:center top;mask-image:linear-gradient(#000 86%,transparent)}
 #look .choice{padding:6px 5px 8px}
 #look .choice small{font-size:10px}
 .skin-label{margin:9px 0 6px;display:flex;justify-content:space-between;align-items:center}
 #original{font-size:12px;color:var(--deep)}
 #originals{margin-bottom:7px}
 #originals img{height:28px;width:28px;border-radius:50%;object-fit:cover}
-:root:is([data-palette=violetlibrary],[data-palette=violetarmchair]) #portrait img{width:100%;margin:0;object-fit:cover}
+:root:is([data-palette=violetlibrary],[data-palette=violetarmchair],[data-palette^=ember]) #portrait img{width:100%;margin:0;object-fit:cover}
 #look .swatch{font-size:12px;height:37px}
 #look .line{min-height:48px}
 .msg{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:89%}
@@ -103,8 +107,10 @@ h3,.line label{font-weight:550;font-size:13px}
 .choice:active:not(:disabled){transform:none}
 .swatch i{background:linear-gradient(135deg,#dfc183 48%,#2f5248 49%);width:16px;height:16px;border-radius:50%}
 #two i{background:linear-gradient(135deg,#ffdbb9 48%,#88384a 49%)}
-#skins.ember #one i{background:linear-gradient(135deg,#fbc966 48%,#713719 49%)}
-#skins.ember #two i{background:linear-gradient(135deg,#7cdeda 48%,#27618e 49%)}
+#skins:not(.ember) img,#skins.ember i{display:none}
+#skins.ember .swatch{height:115px;flex-direction:column;gap:6px}
+#skins.ember img{width:70px;height:70px;border-radius:50%;background:#d7e8da}
+#skins.ember #two img{background:#ebd2ce}
 .line,.save{justify-content:space-between}
 .line{min-height:61px;border-bottom:1px solid var(--edge);gap:10px}
 .line:last-child{border:none}

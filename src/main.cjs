@@ -246,11 +246,28 @@ async function check(){
   await script("document.getElementById('atelier').click()");
   await shot(panel,'atelier');
   assert.ok(await script("Array.from(document.images).every(i=>i.complete&&i.naturalWidth>0)"));
-  await script("document.querySelector('[data-char=ember]').click();document.getElementById('apply').click()");
-  await delay(400);
-  assert.equal(model.prefs.character,'ember');
-  assert.ok(await actor("$('face').hidden"));
-  await shot(pet,'ember');
+  await script("$('library').click()");
+  for(const [index,look] of ['kaiji-plaid','kaiji-jacket'].entries()){
+    if(index)await script("$('wardrobe').click()");
+    await script("document.querySelector('[data-char=ember]').click()");
+    await script(index?"$('two').click()":"$('one').click()");
+    await shot(panel,look+'-wardrobe');
+    const [w,h]=await script("(() => {const img=document.querySelector('[data-char=ember] img');return [img.naturalWidth,img.naturalHeight]})()");
+    assert.ok(w>0&&h>w*2);
+    await checkOriginal(w,h);
+    await script("$('apply').click()");
+    await shot(panel,look+'-chat');
+    assert.equal(model.prefs.character,'ember');
+    assert.equal(model.prefs.skins.ember,index);
+    assert.equal(model.prefs.binding,recipient);
+    assert.ok(await actor("$('face').hidden && getComputedStyle($('figure')).animationName==='none'"));
+    assert.ok(await actor("$('figure').src.endsWith('/"+look+".png') && $('figure').naturalWidth>0"));
+    assert.ok(await script("document.querySelector('#portrait img').src.endsWith('/"+look+"-avatar.png')"));
+    await shot(pet,look);
+    await actor("grabPet();dropPet()");
+    assert.ok(await actor("!$('notice').hidden && $('notice').textContent.includes('翻盘')"));
+    await actor("$('notice').hidden=true");
+  }
   await script("document.getElementById('text').value='这是一条试用消息。';document.getElementById('text').dispatchEvent(new Event('input'));document.getElementById('send').click()");
   await delay(670);await model.poll();assert.equal(model.messages.length,2);
   await shot(panel,'chat');

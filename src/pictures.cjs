@@ -79,8 +79,10 @@ class Pictures {
     return this.display(data,k,()=>this.key(chat,id)===k);
   }
   async original(skin){
-    if(!['library','armchair'].includes(skin))throw Error('请选择书梯或扶手椅。');
-    const source=path.join(__dirname,'../assets/originals',skin+'-full.png');
+    let source;
+    if(['library','armchair'].includes(skin))source=path.join(__dirname,'../assets/originals',skin+'-full.png');
+    else if(['kaiji-plaid','kaiji-jacket'].includes(skin))source=path.join(__dirname,'../assets/characters',skin+'.png');
+    else throw Error('当前皮肤没有可查看的立绘。');
     const bitmap=nativeImage.createFromPath(source);
     if(bitmap.isEmpty())throw Error('找不到立绘原图。');
     return this.display(bitmap.toDataURL(),null,()=>true);
