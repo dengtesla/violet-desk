@@ -139,7 +139,7 @@
       <div class="line compact-line"><label for="chatResonance">对话与桌宠联动<small>打字侧目、等回复与回信微表情（不传正文）</small></label><input id="chatResonance" type="checkbox" role="switch"></div>
       <div class="line compact-line"><label for="soundFx">轻量交互音效<small>纯本地合成的极轻触感音效，可随时静音</small></label><input id="soundFx" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.6.1</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.6.2</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
     <div id="alerts" hidden>
       <div class="alert-head">
@@ -220,13 +220,19 @@
             <blockquote id="decideResult" class="sheet-quote" hidden></blockquote>
           </div>
           <div id="violetRiddle" hidden>
-            <div id="riddleNo" class="riddle-no"></div>
+            <div id="riddleCats" class="riddle-cats" role="tablist" aria-label="短谜分类"></div>
+            <div class="riddle-meta">
+              <span id="riddleTag" class="riddle-tag"></span>
+              <span id="riddleNo" class="riddle-no"></span>
+            </div>
             <p id="riddleQ" class="riddle-q"></p>
             <p id="riddleHintText" class="riddle-extra" hidden></p>
             <p id="riddleAnswerText" class="riddle-extra answer" hidden></p>
             <div class="riddle-actions">
-              <button type="button" class="ghost-btn" id="riddleHintBtn">给点提示</button>
-              <button type="button" class="ghost-btn" id="riddleAnswerBtn">揭晓谜底</button>
+              <button type="button" class="ghost-btn" id="riddlePrevBtn" title="查看上一道">‹ 上一道</button>
+              <div class="grow"></div>
+              <button type="button" class="ghost-btn" id="riddleHintBtn">提示</button>
+              <button type="button" class="ghost-btn" id="riddleAnswerBtn">谜底</button>
               <button type="button" class="sheet-cta small-cta" id="riddleNextBtn">下一道</button>
             </div>
           </div>
@@ -272,4 +278,4 @@
 
 <div id="toast" role="status" hidden></div>
 </main>
-<script src="common.js"></script><script src="persona.js"></script><script src="sound.js"></script><script src="panel.js"></script><script src="play.js"></script></body></html>
+<script src="common.js"></script><script src="persona.js"></script><script src="riddles.js"></script><script src="sound.js"></script><script src="panel.js"></script><script src="play.js"></script></body></html>

@@ -446,7 +446,13 @@ async function check(){
   assert.ok(await script("!$('decideResult').hidden"));
   await shot(panel,'arcade-violet');
   await script("$('tabRiddle').click();$('riddleHintBtn').click();$('riddleAnswerBtn').click()");
-  assert.ok(await script("!$('riddleAnswerText').hidden"));
+  assert.ok(await script("!$('riddleAnswerText').hidden && document.querySelectorAll('.riddle-cat').length===5 && $('riddleNo').textContent.includes('1 / 80')"));
+  await script("document.querySelector('.riddle-cat[data-cat=mystery]').click()");
+  assert.ok(await script("$('riddleTag').textContent.includes('微推理') && $('riddleNo').textContent.includes('1 / 20') && $('riddleAnswerText').hidden"));
+  await script("$('riddleNextBtn').click()");
+  assert.ok(await script("$('riddleNo').textContent.includes('2 / 20') && !$('riddlePrevBtn').disabled"));
+  await script("$('riddlePrevBtn').click()");
+  assert.ok(await script("$('riddleNo').textContent.includes('1 / 20')"));
   await script("$('sheetClose').click()");
   await script("$('openFocus').click()");
   await delay(160);

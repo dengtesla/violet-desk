@@ -5,8 +5,9 @@
 const CARD_LABELS = { emperor: '👑 皇帝', citizen: '🧑 市民', slave: '⛓ 奴隶' };
 let sheetMode = ''; // '' | 'arcade' | 'focus'
 let violetTab = 'decide'; // 'decide' | 'riddle'
-let riddleIndex = 0, verdictCursor = 0, oracleDrawCursor = 0;
+let verdictCursor = 0, oracleDrawCursor = 0;
 let focusPreset = 25;
+const riddleDeck = typeof createRiddleDeck === 'function' ? createRiddleDeck(RIDDLES) : null;
 
 // Kaiji E-Card Best-of-3 match state (in-memory only)
 let ecard = null;
@@ -117,17 +118,52 @@ function playEcardTurn(handIdx) {
   renderEcard();
 }
 
+function resetRiddleReveal() {
+  $('riddleHintText').hidden = true;
+  $('riddleAnswerText').hidden = true;
+}
+
+function renderRiddleCats() {
+  if (!riddleDeck || !$('riddleCats')) return;
+  const counts = riddleDeck.counts();
+  const nodes = RIDDLE_CATEGORIES.map(cat => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'riddle-cat' + (riddleDeck.category === cat.id ? ' selected' : '');
+    btn.dataset.cat = cat.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(riddleDeck.category === cat.id));
+    btn.textContent = cat.id === 'all' ? cat.label + ' ' + (counts.all || 0) : cat.label;
+    btn.onclick = () => {
+      if (riddleDeck.category === cat.id) return;
+      riddleDeck.setCategory(cat.id);
+      resetRiddleReveal();
+      playSoundSafe('page');
+      renderVioletArcade();
+    };
+    return btn;
+  });
+  $('riddleCats').replaceChildren(...nodes);
+}
+
 function renderVioletArcade() {
-  const arc = getPersona('violet').arcade;
   $('tabDecide').classList.toggle('selected', violetTab === 'decide');
   $('tabRiddle').classList.toggle('selected', violetTab === 'riddle');
   $('violetDecide').hidden = violetTab !== 'decide';
   $('violetRiddle').hidden = violetTab !== 'riddle';
-  const r = arc.riddles[riddleIndex % arc.riddles.length];
-  $('riddleNo').textContent = '书塔短谜 · ' + ((riddleIndex % arc.riddles.length) + 1) + ' / ' + arc.riddles.length;
+  if (!riddleDeck) return;
+  renderRiddleCats();
+  const entry = riddleDeck.current();
+  if (!entry) return;
+  const r = entry.riddle;
+  const catLabel = RIDDLE_CAT_LABELS[r.cat] || '书塔短谜';
+  const stars = '★'.repeat(r.stars || 1) + '☆'.repeat(Math.max(0, 3 - (r.stars || 1)));
+  $('riddleTag').textContent = catLabel + ' · ' + stars;
+  $('riddleNo').textContent = (entry.round > 1 ? '第 ' + entry.round + ' 轮 · ' : '本轮 ') + entry.pos + ' / ' + entry.total;
   $('riddleQ').textContent = r.q;
   $('riddleHintText').textContent = '提示：' + r.hint;
   $('riddleAnswerText').textContent = '真相：' + r.a;
+  $('riddlePrevBtn').disabled = !riddleDeck.canPrev();
 }
 
 function renderFocusSheet() {
@@ -223,10 +259,17 @@ on('riddleAnswerBtn', () => {
   playSoundSafe('candy');
   desk.petSignal('arcadeWin').catch(() => {});
 });
+on('riddlePrevBtn', () => {
+  if (!riddleDeck || !riddleDeck.canPrev()) return;
+  riddleDeck.prev();
+  resetRiddleReveal();
+  playSoundSafe('page');
+  renderVioletArcade();
+});
 on('riddleNextBtn', () => {
-  riddleIndex++;
-  $('riddleHintText').hidden = true;
-  $('riddleAnswerText').hidden = true;
+  if (!riddleDeck) return;
+  riddleDeck.next();
+  resetRiddleReveal();
   playSoundSafe('page');
   renderVioletArcade();
 });
