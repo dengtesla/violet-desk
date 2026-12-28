@@ -154,6 +154,8 @@ test('defaults to bound-only and fails closed on invalid or empty selections', (
     { mode: 'all', selected: [], click: 'none' });
   assert.deepEqual(alertSettings({ mode: 'all', selected: [], click: 'feishu' }, true),
     { mode: 'all', selected: [], click: 'feishu' });
+  assert.deepEqual(alertSettings({ mode: 'p2p' }, true),
+    { mode: 'p2p', selected: [], click: 'direct' });
   assert.deepEqual(alertSettings({ mode: 'all', click: 'bogus' }),
     { mode: 'all', selected: [], click: 'direct' });
   assert.throws(() => alertSettings({ mode: 'all', click: 'bogus' }, true));
@@ -172,7 +174,7 @@ test('a click uses the live binding, including when a previous bot is still on s
 });
 
 test('only changes to the active alert scope need a new message baseline', () => {
-  for (const mode of ['all', 'selected', 'bound', 'off']) {
+  for (const mode of ['all', 'p2p', 'selected', 'bound', 'off']) {
     const before = alertSettings({ mode, selected: [A, B] });
     const after = alertSettings({ mode, selected: [B, A], click: 'none' });
     assert.equal(sameAlertScope(before, after), true);
@@ -252,6 +254,32 @@ test('selected mode scopes searches in batches and filters out unselected rows r
   assert.deepEqual(searches.map(p => p.chatIds), [selected.slice(0, 10), selected.slice(10)]);
   assert.deepEqual(checks[0].ids, [selected[0], selected[11]]);
   assert.deepEqual(emitted[0].map(r => r.chatId), [selected[11], selected[0]]);
+});
+
+test('p2p mode scopes searches to direct chats, filters out group rows, skips group metadata lookups, and enforces mute checks', async () => {
+  const D = 'oc_muted';
+  const { alerts, api, at, searches, pages, checks, emitted } = fixture({ mode: 'p2p' });
+  let groupCalls = 0;
+  api.notificationGroupMeta = async () => { groupCalls++; return []; };
+  api.notificationTopicChat = async () => { groupCalls++; return false; };
+  api.unmuted = async (ids, strict) => {
+    checks.push({ ids, strict });
+    return new Set(ids.filter(id => id !== D));
+  };
+  pages(
+    { items: [item(1, A), item(2, B, { is_p2p_chat: false }), item(3, C, { is_p2p_chat: undefined }), item(4, D, { is_p2p_chat: true })] },
+    new Error('权限不足'),
+  );
+  at(15000);
+  await alerts.poll();
+  assert.deepEqual(searches, [{ start: stamp(0), end: stamp(15000), chatIds: undefined, token: undefined, chatType: 'p2p' }]);
+  assert.deepEqual(checks, [{ ids: [A, D], strict: true }]);
+  assert.equal(groupCalls, 0);
+  assert.deepEqual(emitted, [[{ chatId: A, count: 1, name: '星灯' }]]);
+  at(30000);
+  await alerts.poll();
+  assert.match(alerts.state().error, /单聊/);
+  assert.doesNotMatch(alerts.state().error, /群聊/);
 });
 
 test('prefers sanitized directory names, falls back to batch names or generic labels, never body or sender', async () => {

@@ -145,6 +145,17 @@ test('internal search and name lookups use the personal account, stdin filters, 
   assert.deepEqual(JSON.parse(calls[2].input), { chat_ids: chatIds });
 });
 
+test('notificationSearch forwards valid chatType filters and rejects unsupported values', async () => {
+  const { api, calls } = fixture({ items: [] });
+  await assert.rejects(api.notificationSearch({ start: 101, end: 500, chatType: 'topic' }));
+  assert.equal(calls.length, 0);
+  await api.notificationSearch({ start: 101, end: 500, chatType: 'p2p' });
+  assert.deepEqual(JSON.parse(calls[0].input), {
+    query: '',
+    filter: { time_range: { start_time: 101, end_time: 500 }, chat_type: 'p2p' },
+  });
+});
+
 test('alert search and name errors cannot leak raw failure text or use a bot identity', async () => {
   const { api } = fixture(
     { raw: { code: 1, stderr: JSON.stringify({ error: { type: 'permission', message: 'fixture-private' } }) } },

@@ -115,3 +115,20 @@ test('blocks concurrent login and releases lock after browser failure', async t 
   await login(open);
   assert.deepEqual(visited, [url]);
 });
+
+test('requests minimal search scope for p2p alerts and full alert scopes for group modes', async t => {
+  const { spawn, open } = simulator(t, proc => {
+    proc.stdout.write(JSON.stringify({ verification_uri_complete: url }) + '\n');
+    proc.close(0);
+  });
+  await login(open, 'p2p');
+  await login(open, true);
+  const scopes = spawn.mock.calls
+    .map(call => call.arguments[1])
+    .filter(args => args.includes('auth'))
+    .map(args => args[args.indexOf('--scope') + 1]);
+  assert.deepEqual(scopes, [
+    SCOPES + ' search:message',
+    SCOPES + ' search:message im:message.group_msg:get_as_user',
+  ]);
+});

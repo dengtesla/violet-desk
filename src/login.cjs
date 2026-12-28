@@ -90,7 +90,8 @@ async function login(open,withAlerts=false) {
   try {
     const exe = resolveCli();
     await execute(exe, ['config', 'show']);
-    const scopes=withAlerts?SCOPES+' search:message im:message.group_msg:get_as_user':SCOPES;
+    const alertScopes=withAlerts==='p2p'?' search:message':withAlerts?' search:message im:message.group_msg:get_as_user':'';
+    const scopes=SCOPES+alertScopes;
     await execute(exe, ['auth', 'login', '--scope', scopes, '--json'], open);
   } finally {
     busy = false;

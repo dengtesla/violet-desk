@@ -293,10 +293,12 @@ class Feishu {
 
   // Internal calls for the main-process alert worker only. Do not expose raw
   // search results, message contents or batch metadata through renderer IPC.
-  async notificationSearch({ start, end, chatIds, token }) {
+  async notificationSearch({ start, end, chatIds, chatType, token }) {
+    if (chatType !== undefined && !['p2p', 'group'].includes(chatType)) throw Error(INVALID);
     const params = { page_size: 50, ...(token ? { page_token: token } : {}) };
     const filter = { time_range: { start_time: start, end_time: end },
-      ...(chatIds?.length ? { chat_ids: chatIds } : {}) };
+      ...(chatIds?.length ? { chat_ids: chatIds } : {}),
+      ...(chatType ? { chat_type: chatType } : {}) };
     return this.#request(['api', 'POST', '/open-apis/im/v1/messages/search',
       '--params', JSON.stringify(params), '--data', '-'], JSON.stringify({ query: '', filter }));
   }

@@ -139,7 +139,7 @@
       <div class="line compact-line"><label for="chatResonance">对话与桌宠联动<small>打字侧目、等回复与回信微表情（不传正文）</small></label><input id="chatResonance" type="checkbox" role="switch"></div>
       <div class="line compact-line"><label for="soundFx">轻量交互音效<small>纯本地合成的极轻触感音效，可随时静音</small></label><input id="soundFx" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.6.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.6.1</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
     <div id="alerts" hidden>
       <div class="alert-head">
@@ -151,6 +151,7 @@
         <label for="alertsMode">提醒范围</label>
         <select id="alertsMode">
           <option value="all">全部未静音会话</option>
+          <option value="p2p">全部未静音单聊</option>
           <option value="selected">指定会话</option>
           <option value="bound">当前机器人</option>
         </select>

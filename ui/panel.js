@@ -332,11 +332,12 @@ function paintAlerts(){
   $('alertsMode').value=enabled?alertDraft.mode:lastMode;
   $('alertsClick').value=alertDraft.click||'direct';
   $('alertPicker').hidden=alertDraft.mode!=='selected';
-  $('alertInfo').textContent=alertDraft.click==='none'
+  const scopeTip=alertDraft.mode==='p2p'?'仅监控未静音的个人单聊与机器人，屏蔽全部群聊。':'';
+  $('alertInfo').textContent=scopeTip+(alertDraft.click==='none'
     ?'当前为仅提示模式：提醒隐藏消息正文，卡片仅作安静提示、不可点击跳转。'
     :alertDraft.click==='feishu'
       ?'提醒隐藏消息正文，点击后通过飞书协议直接打开对应会话，聊天收件人不变。'
-      :'提醒隐藏消息正文：当前机器人点击展开桌宠对话，其他会话直达飞书客户端。';
+      :'提醒隐藏消息正文：当前机器人点击展开桌宠对话，其他会话直达飞书客户端。');
   if(!$('alertPicker').hidden){
     showAlertRows();
     loadAlertPage();
@@ -541,7 +542,7 @@ on('alertAuthorize',async()=>{
   const editing=draft;
   alertAuth=true;alertHealth();updateApply();
   try{
-    await desk.authorizeAlerts();
+    await desk.authorizeAlerts(alertDraft?.mode);
     if(!draft||draft!==editing)return;
     alertDirectory=newDirectory();
     if(!$('alerts').hidden)paintAlerts();

@@ -369,14 +369,16 @@ ipcMain.handle('desk',async(e,op,...args)=>{
         break;
       }
       case 'authorizeAlerts':
-      case 'login':
+      case 'login':{
         if(demo||auth||model.sending||model.loading)break;
         auth=true;restartAlerts();alertDirectory.clear();push();clearTimeout(timer);
+        const scopeMode=op==='authorizeAlerts'?(args[0]==='p2p'?'p2p':true):(alerts.prefs.mode==='p2p'?'p2p':alerts.searches);
         try{
-          await require('./login.cjs').login(url=>shell.openExternal(url),op==='authorizeAlerts'||alerts.searches);
+          await require('./login.cjs').login(url=>shell.openExternal(url),scopeMode);
           await model.connect();
         }finally{auth=false;restartAlerts();push();schedule();}
         break;
+      }
       default:throw Error('不支持此操作');
     }
     return {ok:true,data};
@@ -583,6 +585,15 @@ async function check(){
   assert.equal(model.prefs.binding,recipient);
   await popup.win.webContents.executeJavaScript("document.getElementById('settings').click()");
   await delay(180);
+  await script("$('alertsMode').value='p2p';$('alertsMode').dispatchEvent(new Event('change'))");
+  assert.ok(await script("$('summary').textContent.includes('全部未静音单聊') && $('alertPicker').hidden"));
+  await script("$('apply').click()");
+  await delay(200);
+  assert.equal(alerts.prefs.mode,'p2p');
+  model.api.answer('oc_books');model.api.answer('oc_silent');model.api.answer('oc_lin');
+  await alerts.poll();push();
+  assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_lin');
+  show('alerts');await delay(180);
   await script("$('alertsMode').value='all';$('alertsMode').dispatchEvent(new Event('change'));$('alertsClick').value='none';$('alertsClick').dispatchEvent(new Event('change'));$('apply').click()");
   await delay(200);
   assert.equal(alerts.prefs.mode,'all');

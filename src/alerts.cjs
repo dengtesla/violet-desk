@@ -3,7 +3,7 @@
 const validChat=id=>typeof id==='string'&&/^oc_[\w-]{1,256}$/.test(id);
 const formatTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
 const overlap=120000, retryWindow=600000;
-const scopeNames={bound:'当前机器人',all:'全部未静音会话',selected:'指定会话',off:'提醒已关闭'};
+const scopeNames={bound:'当前机器人',all:'全部未静音会话',p2p:'全部未静音单聊',selected:'指定会话',off:'提醒已关闭'};
 const clickModes={direct:true,feishu:true,none:true};
 
 function alertSettings(input,strict=false){
@@ -47,12 +47,13 @@ function label(name){
 }
 
 // Only message metadata crosses this boundary. Never retain display_info, text or sender names.
-function summary(row,self,floor,end,selected){
+function summary(row,self,floor,end,selected,directOnly=false){
   const m=row?.meta_data;
   if(!m||m.deleted||m.is_deleted||row.deleted||['SYSTEM','RECALLED','DELETED'].includes(m.type))return;
   const id=m.message_id, chatId=m.chat_id, time=Date.parse(m.create_time);
   if(!m.from_id||m.from_id===self||!validChat(chatId)||typeof id!=='string'||!/^om_[\w-]+$/.test(id))return;
   if(selected&&!selected.has(chatId))return;
+  if(directOnly&&m.is_p2p_chat!==true)return;
   if(!Number.isFinite(time)||time<=floor||time>end)return;
   return {id,chatId,time,direct:m.is_p2p_chat===true};
 }
@@ -103,7 +104,7 @@ class Alerts {
     this.seen=new Map();this.synced=0;this.failures=0;this.error='';this.busy=false;
     this.identity=null;
   }
-  get searches(){return ['all','selected'].includes(this.prefs.mode);}
+  get searches(){return ['all','p2p','selected'].includes(this.prefs.mode);}
   get delay(){return this.failures?Math.min(180000,15000*2**this.failures):15000;}
   state(paused){
     const {mode,selected,click}=this.prefs;
@@ -139,6 +140,7 @@ class Alerts {
       if(this.identity&&this.identity!==self){this.reset();return;}
       this.identity=self;
       const from=Math.max(this.floor,this.cursor-overlap,end-retryWindow);
+      const directOnly=this.prefs.mode==='p2p';
       const selected=this.prefs.mode==='selected'?new Set(this.prefs.selected):null;
       const scopes=selected?batches([...selected],10):[undefined];
       const fresh=new Map();
@@ -146,11 +148,12 @@ class Alerts {
         let token;
         const pages=new Set();
         do{
-          const page=await this.api.notificationSearch({start:formatTime(from),end:formatTime(end),chatIds,token});
+          const query={start:formatTime(from),end:formatTime(end),chatIds,token,...(directOnly?{chatType:'p2p'}:{})};
+          const page=await this.api.notificationSearch(query);
           if(!current())return;
           if(!Array.isArray(page.items))throw Error('invalid page');
           for(const item of page.items){
-            const record=summary(item,self,Math.max(this.floor,from-1000),end,selected);
+            const record=summary(item,self,Math.max(this.floor,from-1000),end,selected,directOnly);
             if(record&&!this.seen.has(record.id))fresh.set(record.id,record);
           }
           if(!page.has_more)break;
@@ -202,8 +205,9 @@ class Alerts {
     }catch(e){
       if(!current())return;
       this.failures=Math.min(4,this.failures+1);
-      this.error=/权限|授权|账号/.test(e.message)?'消息提醒需要飞书搜索、单聊和群聊读取权限，请核对授权。':
-        '暂时无法检查新消息，稍后会自动重试。';
+      this.error=/权限|授权|账号/.test(e.message)
+        ?(this.prefs.mode==='p2p'?'单聊提醒需要飞书搜索和单聊读取权限，请核对授权。':'消息提醒需要飞书搜索、单聊和群聊读取权限，请核对授权。')
+        :'暂时无法检查新消息，稍后会自动重试。';
     }finally{if(current())this.busy=false;}
   }
 }
