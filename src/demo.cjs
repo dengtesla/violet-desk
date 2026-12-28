@@ -28,13 +28,14 @@ class Demo {
   async unmuted(ids){return new Set(ids.filter(id=>id!=='oc_silent'));}
   async notificationNames(){return {items:[{chat_id:'oc_books',name:'周末读书会'}]};}
   async notificationGroupMeta(ids){
-    return this.mail.filter(row=>ids.includes('om_'+row.id)).map(row=>({
-      id:'om_'+row.id,chatId:row.chatId,reply:!!row.inThread
+    return this.mail.filter(row=>ids.includes(row.id.startsWith('om_')?row.id:'om_'+row.id)).map(row=>({
+      id:row.id.startsWith('om_')?row.id:'om_'+row.id,chatId:row.chatId,reply:!!row.inThread
     }));
   }
   async notificationTopicChat(id){return id==='oc_topics';}
   async notificationSearch(){
-    const items=this.mail.map(row=>({meta_data:{chat_id:row.chatId,message_id:'om_'+row.id,
+    const items=this.mail.map(row=>({meta_data:{chat_id:row.chatId,
+      message_id:row.id.startsWith('om_')?row.id:'om_'+row.id,
       is_p2p_chat:['oc_local','oc_stars','oc_lin'].includes(row.chatId),
       from_id:row.role==='me'?'ou_me':'ou_bot',create_time:new Date(row.createdAt).toISOString()}}));
     return {items,has_more:false};
@@ -43,7 +44,7 @@ class Demo {
     return {messages:this.mail.filter(m=>m.chatId===chatId).slice(-25).reverse(),token:'',hasMore:false};
   }
   async send(chatId,text){
-    const t=Date.now(), id='local-'+this.n++;
+    const t=Date.now(), id='om_m'+this.n++;
     this.mail.push({id,chatId,role:'me',text,createdAt:t,updatedAt:t});
     setTimeout(()=>this.answer(chatId),350);
     return {chatId,id};
@@ -53,7 +54,7 @@ class Demo {
     const who=typeof this.character==='function'?this.character():'violet';
     const pool=replies[who]||replies.violet;
     const text=pool[this.replyIndex++%pool.length];
-    this.mail.push({id:'local-'+this.n++,chatId,role:'bot',text,createdAt:t,updatedAt:t});
+    this.mail.push({id:'om_m'+this.n++,chatId,role:'bot',text,createdAt:t,updatedAt:t});
   }
 }
 module.exports={Demo};

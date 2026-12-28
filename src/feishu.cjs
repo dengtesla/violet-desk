@@ -347,6 +347,28 @@ class Feishu {
       JSON.stringify({ chat_ids: chatIds }));
   }
 
+  // Best-effort check for messages already read in the official Feishu client.
+  // Never suppresses alerts if the read_status lookup fails or is unavailable.
+  async notificationRead(ids) {
+    const unique = [...new Set(ids)].filter(id => typeof id === 'string' && /^om_[\w-]{1,256}$/.test(id));
+    const read = new Set();
+    for (let i = 0; i < unique.length; i += 50) {
+      const batch = unique.slice(i, i + 50);
+      try {
+        const data = await this.#request(['im', 'messages', 'read_status', '--data', '-'],
+          JSON.stringify({ message_ids: batch }));
+        if (!Array.isArray(data.items)) continue;
+        const requested = new Set(batch);
+        for (const row of data.items) {
+          if (requested.has(row?.message_id) && row.is_read === true) read.add(row.message_id);
+        }
+      } catch {
+        // Keep unread alerts intact if read_status cannot be queried.
+      }
+    }
+    return read;
+  }
+
   async bots() {
     // Only the verified bot directory crosses the main process boundary. Do not
     // fetch any message history during discovery, even to fill missing names.

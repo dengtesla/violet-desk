@@ -90,8 +90,10 @@ async function groupVisibility(api,records,current){
 }
 
 class Alerts {
-  constructor(api,config,emit,clock=Date.now){
+  constructor(api,config,emit,clock=Date.now,hooks={}){
     this.api=api;this.emit=emit;this.clock=clock;this.generation=0;
+    this.activeChat=typeof hooks?.activeChat==='function'?hooks.activeChat:null;
+    this.onActiveChat=typeof hooks?.onActiveChat==='function'?hooks.onActiveChat:null;
     this.configure(config);
   }
   configure(value){
@@ -103,6 +105,19 @@ class Alerts {
     this.floor=this.cursor=this.clock();
     this.seen=new Map();this.synced=0;this.failures=0;this.error='';this.busy=false;
     this.identity=null;
+  }
+  // Remember messages already displayed in the open chat window so a later
+  // search poll never pops up a redundant alert after closing the panel.
+  markSeen(entries){
+    const now=this.clock();
+    for(const entry of entries||[]){
+      const id=typeof entry==='string'?entry:entry?.id;
+      const time=typeof entry==='string'?now:Number(entry?.createdAt||entry?.time||now);
+      if(typeof id==='string'&&/^om_[\w-]+$/.test(id)){
+        const prev=this.seen.get(id)||0;
+        this.seen.set(id,Math.max(prev,Number.isFinite(time)?time:now,now));
+      }
+    }
   }
   get searches(){return ['all','p2p','selected'].includes(this.prefs.mode);}
   get delay(){return this.failures?Math.min(180000,15000*2**this.failures):15000;}
@@ -162,15 +177,31 @@ class Alerts {
           pages.add(token);
         }while(token);
       }
-      const chatIds=[...new Set([...fresh.values()].map(item=>item.chatId))];
+      const active=this.activeChat?.()||null;
+      const freshItems=[...fresh.values()];
+      const activeHit=Boolean(active&&freshItems.some(item=>item.chatId===active));
+      const pendingItems=active?freshItems.filter(item=>item.chatId!==active):freshItems;
+      const chatIds=[...new Set(pendingItems.map(item=>item.chatId))];
       const allowed=chatIds.length?await this.api.unmuted(chatIds,true):new Set();
       if(!current())return;
-      const candidates=[...fresh.values()].filter(item=>allowed.has(item.chatId));
+      const candidates=pendingItems.filter(item=>allowed.has(item.chatId));
       const {visible,retry}=await groupVisibility(this.api,candidates.filter(item=>!item.direct),current);
       if(!current())return;
+      const visibleItems=candidates.filter(item=>item.direct||visible.has(item.id));
+      let alreadyRead=new Set();
+      if(visibleItems.length&&typeof this.api.notificationRead==='function'){
+        try{
+          const ids=await this.api.notificationRead(visibleItems.map(item=>item.id));
+          if(ids instanceof Set)alreadyRead=ids;
+        }catch{}
+        if(!current())return;
+      }
+      const liveActive=this.activeChat?.()||null;
+      let liveActiveHit=activeHit;
       const grouped=new Map();
-      for(const item of candidates){
-        if(!item.direct&&!visible.has(item.id))continue;
+      for(const item of visibleItems){
+        if(alreadyRead.has(item.id)||this.seen.has(item.id))continue;
+        if(liveActive&&item.chatId===liveActive){liveActiveHit=true;continue;}
         const {chatId,time,direct}=item;
         const row=grouped.get(chatId)||{chatId,count:0,time:0,direct};
         row.count++;row.time=Math.max(time,row.time);
@@ -197,8 +228,10 @@ class Alerts {
       }
       this.cursor=this.synced=end;
       this.failures=0;this.error=retry.size?'部分群消息暂时无法核对，将在下轮重试。':'';
-      for(const [id,time] of this.seen)if(time<end-overlap-2000)this.seen.delete(id);
-      for(const item of fresh.values())if(!retry.has(item.id))this.seen.set(item.id,item.time);
+      for(const [id,time] of this.seen)if(time<end-retryWindow-2000)this.seen.delete(id);
+      for(const item of freshItems)if(!retry.has(item.id))this.seen.set(item.id,item.time);
+      const activeTarget=liveActive||active;
+      if(liveActiveHit&&activeTarget)this.onActiveChat?.(activeTarget);
       if(rows.length)this.emit(rows.map(({chatId,direct,count})=>({
         chatId,count,name:names.get(chatId)||(direct?'飞书单聊':'飞书群聊')
       })));

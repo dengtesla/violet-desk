@@ -13,7 +13,7 @@ const demo=process.argv.includes('--demo'),smoke=demo&&process.argv.includes('--
 const asset=file=>path.join(__dirname,'..','assets',file);
 let pet,panel,tray,model,placement,timer,moving,quitting=false,paused=false,locked=false,initialized=false,auth=false;
 let needsPair=false;
-let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0,panelPreview=null;
+let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0,panelPreview=null,inPreferences=false;
 let peekSide='',panelSide='left';
 const focus={active:false,paused:false,remainingSec:0,totalSec:0,deferAlerts:true,timer:null,deferred:new Map()};
 const PANEL_SIZES={compact:{width:344,height:496},standard:{width:380,height:548},large:{width:426,height:638}};
@@ -117,12 +117,26 @@ async function openFeishuChat(id){
   }
   throw Error('无法打开飞书。');
 }
+function isViewingBoundChat(){
+  return Boolean(initialized&&!quitting&&panel&&!panel.isDestroyed()&&panel.isVisible()&&model.visible&&!inPreferences&&model.ready&&model.chat?.chatId);
+}
+function syncBoundRead(){
+  if(!isViewingBoundChat())return;
+  const chatId=model.chat.chatId;
+  alerts?.markSeen(model.messages);
+  popup?.dismissChat(chatId);
+  focus.deferred.delete(chatId);
+  boundBadge=0;
+}
 function canAlert(){return !paused&&!locked&&!auth&&!quitting&&!needsPair;}
 function notify(rows){
   if(!canAlert()||alerts.prefs.mode==='off')return;
-  if(alerts.prefs.mode==='bound'&&(!model.ready||rows[0]?.chatId!==model.chat?.chatId))return;
+  const activeId=isViewingBoundChat()?model.chat.chatId:null;
+  const filtered=activeId?rows.filter(r=>r.chatId!==activeId):rows;
+  if(!filtered.length)return;
+  if(alerts.prefs.mode==='bound'&&(!model.ready||filtered[0]?.chatId!==model.chat?.chatId))return;
   if(focus.active&&!focus.paused&&focus.deferAlerts){
-    for(const r of rows){
+    for(const r of filtered){
       if(!validChat(r.chatId))continue;
       const existing=focus.deferred.get(r.chatId);
       if(existing)existing.count+=r.count;
@@ -132,7 +146,7 @@ function notify(rows){
     return;
   }
   let hasBound=false;
-  const enriched=rows.map(r=>{
+  const enriched=filtered.map(r=>{
     const bound=r.chatId===model.chat?.chatId;
     if(bound){
       hasBound=true;
@@ -158,12 +172,14 @@ function scheduleAlerts(delay=alerts.delay){
 function restartAlerts(){
   alertRun++;
   alerts.reset();popup.clear();boundBadge=0;previousUnread=model.unread;
+  if(isViewingBoundChat())alerts.markSeen(model.messages);
   scheduleAlerts(2000);
 }
 function current(){return {...model.snapshot(),alerts:alerts.state(paused),focus:focusSnapshot(),auth,demo,paused,needsPair,custom:!!pictures?.portrait};}
 function push(){
   if(!initialized||quitting)return;
   const data=current();
+  if(isViewingBoundChat())alerts?.markSeen(model.messages);
   const delta=data.unread-previousUnread;
   previousUnread=data.unread;
   if(!data.unread)boundBadge=0;
@@ -181,6 +197,7 @@ function push(){
   tray?.setToolTip('Violet Desk · '+(focus.active?'专注中':unread?unread+' 条未读':data.chat?.name||'选择机器人'));
 }
 function hide(){
+  if(isViewingBoundChat())alerts?.markSeen(model.messages);
   panelPreview=null;
   applyPanelOpacity();
   pictures.close();
@@ -188,7 +205,10 @@ function hide(){
 }
 function show(action){
   if(!initialized)return;
+  if(action==='settings'||action==='alerts')inPreferences=true;
+  else if(action==='chat'||action==='alertChat')inPreferences=false;
   align();panel.show();panel.focus();model.show(true);
+  if(isViewingBoundChat())syncBoundRead();
   if(action)panel.webContents.send('action',action);
   if(!paused && Date.now()-model.synced>4000)schedule(180);
 }
@@ -278,6 +298,10 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'settings':show('settings');break;
       case 'openArcade':show('arcade');break;
       case 'openFocus':show('focus');break;
+      case 'chatView':
+        inPreferences=!args[0];
+        if(isViewingBoundChat()){syncBoundRead();push();}
+        break;
       case 'later':pause();break;
       case 'petSignal':{
         const sig=args[0];
@@ -604,6 +628,12 @@ async function check(){
   await delay(200);
   assert.equal(alerts.prefs.mode,'all');
   assert.equal(alerts.prefs.click,'none');
+  // Messages read while chatting in the open panel must not re-alert, even right after closing it.
+  model.api.answer('oc_local');await model.poll();await alerts.poll();
+  assert.equal(popup.rows.length,0);
+  hide();await alerts.poll();
+  assert.equal(popup.rows.length,0);
+  // Once hidden, new messages from the bound bot alert normally; opening chat dismisses the bound row.
   model.api.answer('oc_silent');model.api.answer('oc_local');
   await alerts.poll();push();
   assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');
@@ -620,7 +650,10 @@ async function check(){
   await delay(200);
   assert.equal(alerts.generation,generation);
   assert.equal(popup.clickMode,'direct');
+  // Applying returned to the bound chat, which auto-dismisses the bound bot row while keeping other chats.
   await alerts.poll();
+  assert.deepEqual(popup.rows.map(row=>row.chatId),['oc_books']);
+  hide();model.api.answer('oc_local');await alerts.poll();
   assert.deepEqual(popup.rows.map(row=>row.chatId),['oc_local','oc_books']);
   show('alerts');await delay(150);
   await script("$('alertsClick').value='feishu';$('alertsClick').dispatchEvent(new Event('change'));$('recipient').value='oc_stars'");
@@ -631,7 +664,7 @@ async function check(){
   assert.ok(await script("$('alertsClick').value==='feishu' && $('recipient').value==='oc_stars'"));
   await script("$('back').click()");
   assert.equal(model.prefs.binding,recipient);
-  model.api.answer('oc_local');await alerts.poll();
+  hide();model.api.answer('oc_local');await alerts.poll();
   const oldKey=popup.rows.find(row=>row.chatId===recipient).key;
   show('settings');await delay(150);
   await script("$('recipient').value='oc_stars';$('apply').click()");
@@ -685,7 +718,10 @@ async function boot(){
     if(prefs.character==='violet'&&prefs.size===180)prefs.size=224;
   }
   model=new Session(demo?new Demo(()=>model?.prefs?.character||'violet'):new Feishu(),prefs,push,save);
-  alerts=new Alerts(model.api,prefs.alerts,notify);
+  alerts=new Alerts(model.api,prefs.alerts,notify,Date.now,{
+    activeChat:()=>isViewingBoundChat()?model.chat.chatId:null,
+    onActiveChat:()=>schedule(120),
+  });
   session.defaultSession.setPermissionRequestHandler((wc,permission,callback)=>callback(false));
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);
   pet=create('pet',petSize());panel=create('panel',panelBox());

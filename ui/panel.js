@@ -470,6 +470,7 @@ function preferences(tab){
   }
   if(!draft){draft=structuredClone(state.prefs);beginAlerts();fillLists();}
   $('chat').hidden=true;$('preferences').hidden=false;
+  desk.chatView(false).catch(()=>{});
   for(const page of ['Look','Account','Alerts']){
     $(page.toLowerCase()).hidden=tab!==page;
     $('tab'+page).classList.toggle('selected',tab===page);
@@ -502,6 +503,7 @@ function back(keepSettings=false){
     $('alertResults').replaceChildren();$('alertSelected').replaceChildren();$('alertSearch').value='';
   }
   draft=null;$('preferences').hidden=true;$('chat').hidden=false;
+  desk.chatView(true).catch(()=>{});
   render(state);requestAnimationFrame(goBottom);
 }
 on('wardrobe',()=>preferences('Look'));on('settings',()=>preferences('Account'));

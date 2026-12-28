@@ -55,6 +55,13 @@ class Toast {
     for(const row of this.rows)row.bound=row.chatId===boundId;
     this.sortAndRender();
   }
+  dismissChat(chatId){
+    if(this.sample||!validChat(chatId)||!this.rows.length)return;
+    const next=this.rows.filter(r=>r.chatId!==chatId);
+    if(next.length===this.rows.length)return;
+    this.rows=next;
+    this.render();
+  }
   sortAndRender(){
     // Keep bound bot replies surfaced at the top when mixed with other alerts.
     this.rows.sort((a,b)=>Number(b.bound)-Number(a.bound));

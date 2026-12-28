@@ -156,6 +156,20 @@ test('notificationSearch forwards valid chatType filters and rejects unsupported
   });
 });
 
+test('notificationRead queries read_status in batches of 50 and fails open on errors', async () => {
+  const ids = Array.from({ length: 52 }, (_, i) => 'om_r' + i);
+  const { api, calls } = fixture(
+    { items: [{ message_id: ids[0], is_read: true }, { message_id: ids[1], is_read: false }, { message_id: 'om_other', is_read: true }] },
+    new Error('fixture-private'),
+  );
+  const read = await api.notificationRead([...ids, ids[0], 'bad-id', null]);
+  assert.deepEqual([...read], [ids[0]]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].args, ['--profile', 'fixture', 'im', 'messages', 'read_status', '--data', '-', '--as', 'user', '--format', 'json']);
+  assert.equal(JSON.parse(calls[0].input).message_ids.length, 50);
+  assert.equal(JSON.parse(calls[1].input).message_ids.length, 2);
+});
+
 test('alert search and name errors cannot leak raw failure text or use a bot identity', async () => {
   const { api } = fixture(
     { raw: { code: 1, stderr: JSON.stringify({ error: { type: 'permission', message: 'fixture-private' } }) } },

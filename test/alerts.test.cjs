@@ -433,3 +433,61 @@ test('failure to verify mute status leaves the cursor available for retry', asyn
   assert.deepEqual(emitted, [[{ chatId: A, count: 1, name: '星灯' }]]);
   assert.equal(alerts.state().error, '');
 });
+
+test('suppresses alerts for the actively viewed chat and remembers them after closing the panel', async () => {
+  let active = A;
+  const nudged = [];
+  let now = START;
+  const emitted = [], checks = [];
+  const api = {
+    notificationUser: async () => 'ou_self',
+    notificationSearch: async () => ({ items: [item(1, A), item(2, B)] }),
+    unmuted: async (ids, strict) => { checks.push({ ids, strict }); return new Set(ids); },
+    notificationChats: async () => ({ chats: [{ chatId: A, name: '星灯' }] }),
+    notificationNames: async () => ({ items: [] }),
+    notificationGroupMeta: async ids => ids.map(id => ({ id, chatId: B, reply: false })),
+    notificationTopicChat: async () => false,
+  };
+  const alerts = new Alerts(api, { mode: 'all' }, rows => emitted.push(structuredClone(rows)), () => now, {
+    activeChat: () => active,
+    onActiveChat: id => nudged.push(id),
+  });
+  now = START + 15000;
+  await alerts.poll();
+  assert.deepEqual(checks, [{ ids: [B], strict: true }]);
+  assert.deepEqual(nudged, [A]);
+  assert.deepEqual(emitted, [[{ chatId: B, count: 1, name: '飞书群聊' }]]);
+
+  // Closing the panel shortly afterwards must not replay the already-seen message from A.
+  active = null;
+  now = START + 30000;
+  await alerts.poll();
+  assert.equal(emitted.length, 1);
+
+  // Explicit markSeen from Session.poll() suppresses messages even before Alerts.poll() sees them.
+  alerts.markSeen([{ id: 'om_31', createdAt: START + 31000 }]);
+  api.notificationSearch = async () => ({ items: [item(31, A), item(32, A)] });
+  now = START + 45000;
+  await alerts.poll();
+  assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
+});
+
+test('best-effort notificationRead suppresses messages already read in Feishu and never drops unread ones on failure', async () => {
+  const { api, alerts, at, pages, emitted } = fixture();
+  const readCalls = [];
+  api.notificationRead = async ids => {
+    readCalls.push(ids);
+    if (readCalls.length === 1) return new Set(['om_1']);
+    throw new Error(secret);
+  };
+  pages({ items: [item(1, A), item(2, B)] }, { items: [item(20, A)] });
+  at(15000);
+  await alerts.poll();
+  assert.deepEqual(readCalls, [['om_1', 'om_2']]);
+  assert.deepEqual(emitted, [[{ chatId: B, count: 1, name: '飞书群聊' }]]);
+  // Failure in read_status falls back safely to alerting unread messages without exposing errors.
+  at(30000);
+  await alerts.poll();
+  assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
+  assert.equal(alerts.state().error, '');
+});
