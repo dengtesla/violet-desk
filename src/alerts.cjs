@@ -127,19 +127,48 @@ class Alerts {
       this.searches?(this.synced?'每 15 秒检查一次':'正在准备提醒'):'跟随当前对话同步';
     return {mode,selected,click,status,synced:this.synced,error:this.error};
   }
-  // The existing single-bot mode needs no search permission.
-  async bound(chat,count){
-    if(this.prefs.mode!=='bound'||!validChat(chat?.chatId)||count<1)return false;
+  includesBound(chatId){
+    if(!validChat(chatId))return false;
+    const {mode,selected}=this.prefs;
+    return mode==='bound'||mode==='all'||mode==='p2p'||(mode==='selected'&&selected.includes(chatId));
+  }
+  // Direct history-driven alerts for the bound bot work across every scope that
+  // includes it, bypassing Feishu message-search indexing lag or misses while
+  // deduplicating cleanly against Alerts.poll() via seen message IDs.
+  async bound(chat,count,messages=[]){
+    if(!this.includesBound(chat?.chatId)||count<1)return false;
+    if(this.activeChat?.()===chat.chatId)return false;
+    const list=Array.isArray(messages)?messages:[];
+    const tracked=list.filter(m=>typeof m?.id==='string'&&/^om_[\w-]+$/.test(m.id));
+    const unseen=tracked.filter(m=>!this.seen.has(m.id));
+    if(tracked.length&&!unseen.length)return false;
     const gen=this.generation;
+    const boundOnly=this.prefs.mode==='bound';
     try{
       const allowed=await this.api.unmuted([chat.chatId],true);
       if(gen!==this.generation)return false;
-      this.error='';this.synced=this.clock();
+      if(boundOnly){this.error='';this.synced=this.clock();}
       if(!allowed.has(chat.chatId))return false;
-      this.emit([{chatId:chat.chatId,name:label(chat.name)||'飞书机器人',count}]);
+      if(this.activeChat?.()===chat.chatId)return false;
+      let emitCount=tracked.length?unseen.length:count;
+      if(unseen.length){
+        let alreadyRead=new Set();
+        if(typeof this.api.notificationRead==='function'){
+          try{
+            const ids=await this.api.notificationRead(unseen.map(m=>m.id));
+            if(ids instanceof Set)alreadyRead=ids;
+          }catch{}
+          if(gen!==this.generation||this.activeChat?.()===chat.chatId)return false;
+        }
+        const pending=unseen.filter(m=>!this.seen.has(m.id)&&!alreadyRead.has(m.id));
+        this.markSeen(unseen);
+        if(!pending.length)return false;
+        emitCount=pending.length;
+      }
+      this.emit([{chatId:chat.chatId,name:label(chat.name)||'飞书机器人',count:emitCount}]);
       return true;
     }catch{
-      if(gen===this.generation)this.error='无法确认会话免打扰状态，本次未提醒。';
+      if(gen===this.generation&&boundOnly)this.error='无法确认会话免打扰状态，本次未提醒。';
       return false;
     }
   }
@@ -203,8 +232,8 @@ class Alerts {
         if(alreadyRead.has(item.id)||this.seen.has(item.id))continue;
         if(liveActive&&item.chatId===liveActive){deferredActive.add(item.id);continue;}
         const {chatId,time,direct}=item;
-        const row=grouped.get(chatId)||{chatId,count:0,time:0,direct};
-        row.count++;row.time=Math.max(time,row.time);
+        const row=grouped.get(chatId)||{chatId,ids:[],time:0,direct};
+        row.ids.push(item.id);row.time=Math.max(time,row.time);
         grouped.set(chatId,row);
       }
       const rows=[...grouped.values()].sort((a,b)=>b.time-a.time);
@@ -229,15 +258,18 @@ class Alerts {
       this.cursor=this.synced=end;
       this.failures=0;this.error=retry.size?'部分群消息暂时无法核对，将在下轮重试。':'';
       for(const [id,time] of this.seen)if(time<end-retryWindow-2000)this.seen.delete(id);
+      const emitRows=[];
+      for(const r of rows){
+        const count=r.ids.filter(id=>!this.seen.has(id)).length;
+        if(count>0)emitRows.push({chatId:r.chatId,count,name:names.get(r.chatId)||(r.direct?'飞书单聊':'飞书群聊')});
+      }
       // Do not mark active-chat hits as seen until the open chat window actually
       // displays them via markSeen(); if the user collapses the panel before they
       // render, the next poll will still alert so no reply is ever swallowed.
       for(const item of freshItems)if(!retry.has(item.id)&&!deferredActive.has(item.id))this.seen.set(item.id,item.time);
       const activeTarget=liveActive||active;
       if(deferredActive.size&&activeTarget)this.onActiveChat?.(activeTarget);
-      if(rows.length)this.emit(rows.map(({chatId,direct,count})=>({
-        chatId,count,name:names.get(chatId)||(direct?'飞书单聊':'飞书群聊')
-      })));
+      if(emitRows.length)this.emit(emitRows);
     }catch(e){
       if(!current())return;
       this.failures=Math.min(4,this.failures+1);

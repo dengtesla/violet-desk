@@ -493,3 +493,38 @@ test('best-effort notificationRead suppresses messages already read in Feishu an
   assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
   assert.equal(alerts.state().error, '');
 });
+
+test('bound history alerts work across all/p2p/selected scopes and deduplicate in both directions with search polls', async () => {
+  const { alerts, at, pages, emitted } = fixture({ mode: 'all' });
+  assert.equal(alerts.includesBound(A), true);
+  assert.equal(alerts.includesBound('bad'), false);
+
+  // Direction 1: direct history alert fires first (e.g. search missed or lagged), then search sees the same ID later.
+  at(5000);
+  assert.equal(await alerts.bound({ chatId: A, name: '星灯' }, 1, [{ id: 'om_5', createdAt: START + 5000 }]), true);
+  assert.deepEqual(emitted, [[{ chatId: A, count: 1, name: '星灯' }]]);
+  pages({ items: [item(5, A)] }, { items: [item(20, A)] });
+  at(15000);
+  await alerts.poll();
+  assert.equal(emitted.length, 1);
+
+  // Direction 2: search poll alerts first, then direct history poll catches up with the same ID -> no duplicate.
+  at(30000);
+  await alerts.poll();
+  assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
+  assert.equal(await alerts.bound({ chatId: A, name: '星灯' }, 1, [{ id: 'om_20', createdAt: START + 20000 }]), false);
+  assert.equal(emitted.length, 2);
+
+  // Scopes: p2p includes bound bot; selected only includes it if selected; off never includes it.
+  alerts.configure({ mode: 'p2p' });
+  assert.equal(alerts.includesBound(A), true);
+  assert.equal(await alerts.bound({ chatId: A, name: '星灯' }, 1, [{ id: 'om_40', createdAt: START + 40000 }]), true);
+  alerts.configure({ mode: 'selected', selected: [B] });
+  assert.equal(alerts.includesBound(A), false);
+  assert.equal(await alerts.bound({ chatId: A, name: '星灯' }, 1, [{ id: 'om_41', createdAt: START + 41000 }]), false);
+  alerts.configure({ mode: 'selected', selected: [A] });
+  assert.equal(alerts.includesBound(A), true);
+  assert.equal(await alerts.bound({ chatId: A, name: '星灯' }, 1, [{ id: 'om_42', createdAt: START + 42000 }]), true);
+  alerts.configure({ mode: 'off' });
+  assert.equal(alerts.includesBound(A), false);
+});

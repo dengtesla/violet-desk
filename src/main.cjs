@@ -180,12 +180,15 @@ function current(){return {...model.snapshot(),alerts:alerts.state(paused),focus
 function push(){
   if(!initialized||quitting)return;
   const data=current();
-  if(isViewingBoundChat())alerts?.markSeen(model.messages);
+  const viewing=isViewingBoundChat();
+  const freshBound=model.takeArrived();
+  if(viewing)alerts?.markSeen(model.messages);
   const delta=data.unread-previousUnread;
   previousUnread=data.unread;
   if(!data.unread)boundBadge=0;
-  if(delta>0&&canAlert()&&alerts.prefs.mode==='bound'){
-    alerts.bound(data.chat,delta).then(()=>push());
+  if(!viewing&&canAlert()&&alerts.includesBound(data.chat?.chatId)){
+    if(freshBound.length)alerts.bound(data.chat,freshBound.length,freshBound).then(()=>push());
+    else if(delta>0&&alerts.prefs.mode==='bound')alerts.bound(data.chat,delta).then(()=>push());
   }
   pictures?.sync();
   panel.webContents.send('state',data);
@@ -634,7 +637,18 @@ async function check(){
   assert.equal(popup.rows.length,0);
   hide();await alerts.poll();
   assert.equal(popup.rows.length,0);
-  // Once hidden, new messages from the bound bot alert normally; opening chat dismisses the bound row.
+  // Once hidden, even a bound-bot reply missing from Feishu search alerts via
+  // direct history polling and deduplicates cleanly if search indexes it later.
+  const searchOrig=model.api.notificationSearch.bind(model.api);
+  model.api.notificationSearch=async()=>({items:[],has_more:false});
+  model.api.answer('oc_local');
+  await model.poll();await delay(80);
+  assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');assert.equal(popup.rows[0].count,1);
+  model.api.notificationSearch=searchOrig;
+  await alerts.poll();
+  assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].count,1);
+  popup.clear();
+  // Alerts from search still respect mute and readonly click mode.
   model.api.answer('oc_silent');model.api.answer('oc_local');
   await alerts.poll();push();
   assert.equal(popup.rows.length,1);assert.equal(popup.rows[0].chatId,'oc_local');

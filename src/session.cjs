@@ -45,7 +45,7 @@ class Session {
     this.messages=[]; this.chat=null; this.ready=false; this.busy=false;
     this.sending=false; this.error=''; this.unread=0; this.synced=0;
     this.loading=false; this.start=0; this.showOld=false; this.failures=0;
-    this.fast=0; this.waiting=false; this.known=new Map();
+    this.fast=0; this.waiting=false; this.known=new Map(); this.arrivedMessages=[];
   }
   snapshot(){
     const out=this.showOld ? this.messages : this.messages.filter(m=>!this.baseline?.has(m.id));
@@ -56,7 +56,8 @@ class Session {
       messages:out.map(({id,role,text,deleted,createdAt,image,updatedAt})=>({id,role,text,deleted,createdAt,image:!!image&&!deleted,updatedAt}))};
   }
   notify(){this.update(this.snapshot());}
-  show(visible){this.visible=visible; if(visible)this.unread=0; this.notify();}
+  show(visible){this.visible=visible; if(visible){this.unread=0;this.arrivedMessages=[];} this.notify();}
+  takeArrived(){const list=this.arrivedMessages; this.arrivedMessages=[]; return list;}
   reveal(){this.showOld=true; this.notify();}
   async connect(){
     if (this.sending || this.loading) return;
@@ -103,18 +104,23 @@ class Session {
   }
   merge(batch,live){
     let arrived=0;
+    const fresh=[];
     const latest=this.messages.findLast(m=>!m.pending)?.createdAt||0;
     for(const m of [...batch].reverse()){
       if(m.chatId!==this.chat.chatId)throw Error('会话不一致，已停止同步。');
       const prior=this.known.get(m.id);
       if(prior && m.updatedAt<prior.updatedAt && !prior.pending) continue;
-      if(!prior && live && m.role==='bot' && !m.deleted && m.createdAt>=latest-3000) arrived++;
+      if(!prior && live && m.role==='bot' && !m.deleted && m.createdAt>=latest-3000){
+        arrived++;
+        fresh.push(m);
+      }
       this.known.set(m.id,m);
     }
     this.messages=Array.from(this.known.values()).sort((a,b)=>a.createdAt-b.createdAt).slice(-200);
     this.known=new Map(this.messages.map(m=>[m.id,m]));
     if(arrived){
       if(!this.visible)this.unread+=arrived;
+      this.arrivedMessages.push(...fresh);
       this.waiting=false; this.fast=Date.now()+15000;
     }
   }
