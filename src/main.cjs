@@ -118,7 +118,8 @@ async function openFeishuChat(id){
   throw Error('无法打开飞书。');
 }
 function isViewingBoundChat(){
-  return Boolean(initialized&&!quitting&&panel&&!panel.isDestroyed()&&panel.isVisible()&&model.visible&&!inPreferences&&model.ready&&model.chat?.chatId);
+  if(!initialized||quitting||!panel||panel.isDestroyed()||!panel.isVisible()||!model.visible||inPreferences||!model.ready||!model.chat?.chatId)return false;
+  return model.prefs.pinned||panel.isFocused();
 }
 function syncBoundRead(){
   if(!isViewingBoundChat())return;
@@ -725,6 +726,7 @@ async function boot(){
   session.defaultSession.setPermissionRequestHandler((wc,permission,callback)=>callback(false));
   Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);
   pet=create('pet',petSize());panel=create('panel',panelBox());
+  panel.on('focus',()=>{if(isViewingBoundChat()){syncBoundRead();push();}});
   pictures=new Pictures(model,panel,demo);
   popup=new Toast(pet,()=>({palette:model.prefs.character+model.prefs.skins[model.prefs.character],character:model.prefs.character}),
     (id,clickMode)=>{

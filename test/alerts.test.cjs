@@ -434,7 +434,7 @@ test('failure to verify mute status leaves the cursor available for retry', asyn
   assert.equal(alerts.state().error, '');
 });
 
-test('suppresses alerts for the actively viewed chat and remembers them after closing the panel', async () => {
+test('suppresses alerts for the actively viewed chat only once rendered, without swallowing replies after collapsing', async () => {
   let active = A;
   const nudged = [];
   let now = START;
@@ -458,18 +458,20 @@ test('suppresses alerts for the actively viewed chat and remembers them after cl
   assert.deepEqual(nudged, [A]);
   assert.deepEqual(emitted, [[{ chatId: B, count: 1, name: '飞书群聊' }]]);
 
-  // Closing the panel shortly afterwards must not replay the already-seen message from A.
+  // If the user collapsed the panel BEFORE the reply ever rendered (markSeen was NOT called),
+  // the next poll must still alert for om_1 so no reply is lost.
   active = null;
   now = START + 30000;
   await alerts.poll();
-  assert.equal(emitted.length, 1);
+  assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
 
-  // Explicit markSeen from Session.poll() suppresses messages even before Alerts.poll() sees them.
+  // Once a message IS rendered in the open panel (markSeen called), collapsing afterwards
+  // must NOT re-alert for it, while a brand-new reply after collapsing DOES alert.
   alerts.markSeen([{ id: 'om_31', createdAt: START + 31000 }]);
   api.notificationSearch = async () => ({ items: [item(31, A), item(32, A)] });
   now = START + 45000;
   await alerts.poll();
-  assert.deepEqual(emitted[1], [{ chatId: A, count: 1, name: '星灯' }]);
+  assert.deepEqual(emitted[2], [{ chatId: A, count: 1, name: '星灯' }]);
 });
 
 test('best-effort notificationRead suppresses messages already read in Feishu and never drops unread ones on failure', async () => {

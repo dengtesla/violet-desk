@@ -179,8 +179,9 @@ class Alerts {
       }
       const active=this.activeChat?.()||null;
       const freshItems=[...fresh.values()];
-      const activeHit=Boolean(active&&freshItems.some(item=>item.chatId===active));
-      const pendingItems=active?freshItems.filter(item=>item.chatId!==active):freshItems;
+      const deferredActive=new Set();
+      for(const item of freshItems)if(active&&item.chatId===active)deferredActive.add(item.id);
+      const pendingItems=deferredActive.size?freshItems.filter(item=>!deferredActive.has(item.id)):freshItems;
       const chatIds=[...new Set(pendingItems.map(item=>item.chatId))];
       const allowed=chatIds.length?await this.api.unmuted(chatIds,true):new Set();
       if(!current())return;
@@ -197,11 +198,10 @@ class Alerts {
         if(!current())return;
       }
       const liveActive=this.activeChat?.()||null;
-      let liveActiveHit=activeHit;
       const grouped=new Map();
       for(const item of visibleItems){
         if(alreadyRead.has(item.id)||this.seen.has(item.id))continue;
-        if(liveActive&&item.chatId===liveActive){liveActiveHit=true;continue;}
+        if(liveActive&&item.chatId===liveActive){deferredActive.add(item.id);continue;}
         const {chatId,time,direct}=item;
         const row=grouped.get(chatId)||{chatId,count:0,time:0,direct};
         row.count++;row.time=Math.max(time,row.time);
@@ -229,9 +229,12 @@ class Alerts {
       this.cursor=this.synced=end;
       this.failures=0;this.error=retry.size?'部分群消息暂时无法核对，将在下轮重试。':'';
       for(const [id,time] of this.seen)if(time<end-retryWindow-2000)this.seen.delete(id);
-      for(const item of freshItems)if(!retry.has(item.id))this.seen.set(item.id,item.time);
+      // Do not mark active-chat hits as seen until the open chat window actually
+      // displays them via markSeen(); if the user collapses the panel before they
+      // render, the next poll will still alert so no reply is ever swallowed.
+      for(const item of freshItems)if(!retry.has(item.id)&&!deferredActive.has(item.id))this.seen.set(item.id,item.time);
       const activeTarget=liveActive||active;
-      if(liveActiveHit&&activeTarget)this.onActiveChat?.(activeTarget);
+      if(deferredActive.size&&activeTarget)this.onActiveChat?.(activeTarget);
       if(rows.length)this.emit(rows.map(({chatId,direct,count})=>({
         chatId,count,name:names.get(chatId)||(direct?'飞书单聊':'飞书群聊')
       })));
