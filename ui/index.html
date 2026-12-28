@@ -18,6 +18,9 @@
 <symbol id="bell" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 5-2 8h16c0-3-2-3-2-8a6 6 0 0 0-6-6ZM10 20q2 2 4 0"/></symbol>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6"/></symbol>
 <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1z"/></symbol>
+<symbol id="hourglass" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 </defs></svg>
 <main id="window">
 <header id="bar">
@@ -31,6 +34,8 @@
   <div class="toolbar">
     <button id="binding" title="更换收件人"><svg><use href="#target"/></svg><span id="peer">未绑定单聊</span><span class="chevron">⌄</span></button>
     <div class="grow"></div>
+    <button class="icon" id="openArcade" title="角色微剧场 · 智慧之泉 / E-Card" aria-label="角色微剧场"><svg><use href="#spark"/></svg></button>
+    <button class="icon" id="openFocus" title="角色陪伴专注计时" aria-label="专注计时"><svg><use href="#hourglass"/></svg></button>
     <button class="icon" id="refresh" title="立即检查新消息 (⌘R)" aria-label="立即检查新消息"><svg><use href="#sync"/></svg></button>
     <button class="icon" id="link" title="在飞书打开" aria-label="在飞书打开"><svg><use href="#launch"/></svg></button>
   </div>
@@ -128,8 +133,13 @@
       <div class="line"><label for="pinned">窗口保持置顶</label><input id="pinned" type="checkbox" role="switch"></div>
       <div class="line"><label>窗格大小</label><div id="panelSizes" class="segmented"><button type="button" data-panel-size="compact">紧凑</button><button type="button" data-panel-size="standard">适中</button><button type="button" data-panel-size="large">宽敞</button></div></div>
       <div class="line"><label for="panelOpacity">窗格不透明度 <span id="opacityVal" class="val-pill">100%</span></label><input id="panelOpacity" type="range" min="55" max="100" step="1" value="100" aria-label="窗格不透明度"></div>
+      <h3 class="subhead">趣味交互与陪伴</h3>
+      <div class="line compact-line"><label for="peekEdge">贴边自动探头<small>拖到屏幕左/右边缘时半身隐藏，悬停滑出</small></label><input id="peekEdge" type="checkbox" role="switch"></div>
+      <div class="line compact-line"><label for="petTray">悬停道具投喂与摇晃<small>悬停浮现糖果/啤酒/小游戏与摇晃彩蛋</small></label><input id="petTray" type="checkbox" role="switch"></div>
+      <div class="line compact-line"><label for="chatResonance">对话与桌宠联动<small>打字侧目、等回复与回信微表情（不传正文）</small></label><input id="chatResonance" type="checkbox" role="switch"></div>
+      <div class="line compact-line"><label for="soundFx">轻量交互音效<small>纯本地合成的极轻触感音效，可随时静音</small></label><input id="soundFx" type="checkbox" role="switch"></div>
       <div class="line"><button id="auth">重新授权飞书</button><button id="pause">暂停接收消息</button></div>
-      <div class="line"><small id="version">Violet Desk · 0.5.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
+      <div class="line"><small id="version">Violet Desk · 0.6.0</small><button id="quit"><svg><use href="#power"/></svg>退出桌宠</button></div>
     </div>
     <div id="alerts" hidden>
       <div class="alert-head">
@@ -184,6 +194,81 @@
   </div>
   <div class="save"><div id="summary"></div><button id="apply">应用设置</button></div>
 </section>
+
+<!-- Interactive Arcade & Focus Companion Slide-up Sheet -->
+<div id="sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <div><h3 id="sheetTitle">角色微剧场</h3><small id="sheetSub"></small></div>
+      <button type="button" class="icon" id="sheetClose" title="关闭 (Esc)" aria-label="关闭"><svg><use href="#x"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div id="sheetArcade" hidden>
+        <div id="arcadeViolet" hidden>
+          <div class="mini-tabs">
+            <button type="button" class="mini-tab selected" id="tabDecide">智慧之泉决断</button>
+            <button type="button" class="mini-tab" id="tabRiddle">书塔 30 秒短谜</button>
+          </div>
+          <div id="violetDecide">
+            <div class="decide-inputs">
+              <input id="optA" maxlength="40" placeholder="选项一（如：先修 Bug）" autocomplete="off">
+              <span class="vs">或</span>
+              <input id="optB" maxlength="40" placeholder="选项二（如：先喝杯茶）" autocomplete="off">
+            </div>
+            <button type="button" class="sheet-cta" id="decideRun">重构混沌碎片</button>
+            <blockquote id="decideResult" class="sheet-quote" hidden></blockquote>
+          </div>
+          <div id="violetRiddle" hidden>
+            <div id="riddleNo" class="riddle-no"></div>
+            <p id="riddleQ" class="riddle-q"></p>
+            <p id="riddleHintText" class="riddle-extra" hidden></p>
+            <p id="riddleAnswerText" class="riddle-extra answer" hidden></p>
+            <div class="riddle-actions">
+              <button type="button" class="ghost-btn" id="riddleHintBtn">给点提示</button>
+              <button type="button" class="ghost-btn" id="riddleAnswerBtn">揭晓谜底</button>
+              <button type="button" class="sheet-cta small-cta" id="riddleNextBtn">下一道</button>
+            </div>
+          </div>
+        </div>
+        <div id="arcadeEmber" hidden>
+          <div class="ecard-bar"><strong id="ecardScore">你 0 : 0 开司</strong><span id="ecardSide"></span></div>
+          <div class="ecard-arena">
+            <div class="ecard-slot"><small>你的出牌</small><div id="ecardYouCard" class="ecard-face">？</div></div>
+            <span class="vs">VS</span>
+            <div class="ecard-slot"><small>开司的牌</small><div id="ecardAiCard" class="ecard-face">？</div></div>
+          </div>
+          <blockquote id="ecardLine" class="sheet-quote"></blockquote>
+          <div id="ecardHand" class="ecard-hand"></div>
+          <button type="button" class="sheet-cta" id="ecardNext" hidden>进入下一局</button>
+        </div>
+      </div>
+      <div id="sheetFocus" hidden>
+        <div id="focusClock">25:00</div>
+        <div id="focusSetup">
+          <div class="focus-presets">
+            <button type="button" class="preset-btn" data-focus-min="15">15 分钟</button>
+            <button type="button" class="preset-btn selected" data-focus-min="25">25 分钟</button>
+            <button type="button" class="preset-btn" data-focus-min="45">45 分钟</button>
+            <input id="focusCustom" type="number" min="1" max="120" placeholder="自定义">
+          </div>
+          <div class="focus-opt">
+            <label for="focusDefer">专注期间暂存飞书提醒<small>结束后由角色一次性汇总提醒，不打断心流</small></label>
+            <input id="focusDefer" type="checkbox" role="switch" checked>
+          </div>
+          <button type="button" class="sheet-cta" id="focusStartBtn">开始专注</button>
+        </div>
+        <div id="focusRunning" hidden>
+          <p id="focusMeta" class="focus-meta"></p>
+          <div class="focus-controls">
+            <button type="button" class="ghost-btn" id="focusToggle">暂停</button>
+            <button type="button" class="sheet-cta small-cta" id="focusStop">提前结束</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" role="status" hidden></div>
 </main>
-<script src="common.js"></script><script src="persona.js"></script><script src="panel.js"></script></body></html>
+<script src="common.js"></script><script src="persona.js"></script><script src="sound.js"></script><script src="panel.js"></script><script src="play.js"></script></body></html>

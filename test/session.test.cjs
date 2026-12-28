@@ -47,8 +47,14 @@ function fixture(t, prefs = {}) {
 
 test('validates persisted preferences and strips unrelated properties', () => {
   assert.deepEqual(preferences({ size: -1, panelSize: 'huge', panelOpacity: 10, binding: 'not-a-chat', pinned: 'no', interval: 0,
+    peekEdge: 'yes', petTray: 1, chatResonance: null, soundFx: 'off',
     skins: { violet: 3 }, character: 'unknown', transcript: 'do not persist' }), defaults);
-  const valid = { character: 'ember', skins: { violet: 1, ember: 0 }, size: 224, panelSize: 'compact', panelOpacity: 85, interval: 120, pinned: false, binding: B };
+  const valid = {
+    character: 'ember', skins: { violet: 1, ember: 0 }, size: 224,
+    panelSize: 'compact', panelOpacity: 85, interval: 120, pinned: false,
+    peekEdge: false, petTray: false, chatResonance: false, soundFx: false,
+    binding: B,
+  };
   assert.deepEqual(preferences(valid), valid);
 });
 

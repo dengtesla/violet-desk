@@ -9,6 +9,10 @@ const defaults = {
   panelOpacity:100,
   interval:45,
   pinned:true,
+  peekEdge:true,
+  petTray:true,
+  chatResonance:true,
+  soundFx:true,
   binding:'',
 };
 function preferences(input={}) {
@@ -20,6 +24,10 @@ function preferences(input={}) {
     panelOpacity:Number.isInteger(input.panelOpacity) && input.panelOpacity>=55 && input.panelOpacity<=100 ? input.panelOpacity:defaults.panelOpacity,
     interval:[15,30,45,60,120].includes(input.interval) ? input.interval:defaults.interval,
     pinned:input.pinned!==false,
+    peekEdge:input.peekEdge!==false,
+    petTray:input.petTray!==false,
+    chatResonance:input.chatResonance!==false,
+    soundFx:input.soundFx!==false,
     binding:typeof input.binding==='string' && /^oc_[\w-]+$/.test(input.binding) ? input.binding:'',
   };
 }

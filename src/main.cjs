@@ -14,6 +14,8 @@ const asset=file=>path.join(__dirname,'..','assets',file);
 let pet,panel,tray,model,placement,timer,moving,quitting=false,paused=false,locked=false,initialized=false,auth=false;
 let needsPair=false;
 let pictures,alerts,popup,alertTimer,previousUnread=0,boundBadge=0,alertRun=0,panelPreview=null;
+let peekSide='',panelSide='left';
+const focus={active:false,paused:false,remainingSec:0,totalSec:0,deferAlerts:true,timer:null,deferred:new Map()};
 const PANEL_SIZES={compact:{width:344,height:496},standard:{width:380,height:548},large:{width:426,height:638}};
 const alertDirectory=new Set();
 const config=()=>path.join(app.getPath('userData'),'preferences.json');
@@ -46,13 +48,54 @@ function applyPanelOpacity(){
   const pct=panelPreview?.panelOpacity??model.prefs.panelOpacity;
   panel.setOpacity(Math.max(0.55,Math.min(1,pct/100)));
 }
+function computePeekSide(){
+  if(!pet||pet.isDestroyed())return '';
+  const b=pet.getBounds(),area=screen.getDisplayMatching(b).workArea;
+  if(b.x<=area.x+28)return 'left';
+  if(b.x+b.width>=area.x+area.width-28)return 'right';
+  return '';
+}
+function focusSnapshot(){
+  return {active:focus.active,paused:focus.paused,remainingSec:focus.remainingSec,
+    totalSec:focus.totalSec,deferAlerts:focus.deferAlerts,deferred:focus.deferred.size};
+}
+function flushDeferredFocus(completed=false){
+  const items=[...focus.deferred.values()];
+  focus.deferred.clear();
+  if(completed)petAct({kind:'focusDone',deferred:items.length});
+  if(items.length&&canAlert()&&alerts.prefs.mode!=='off')notify(items);
+}
+function stopFocus(completed=false){
+  clearInterval(focus.timer);focus.timer=null;
+  const wasActive=focus.active;
+  focus.active=false;focus.paused=false;focus.remainingSec=0;focus.totalSec=0;
+  if(wasActive)flushDeferredFocus(completed);
+  push();
+}
+function startFocus(minutes,deferAlerts=true){
+  const mins=Math.max(1,Math.min(120,Math.round(Number(minutes)||25)));
+  clearInterval(focus.timer);
+  focus.active=true;focus.paused=false;focus.totalSec=mins*60;focus.remainingSec=mins*60;
+  focus.deferAlerts=deferAlerts!==false;focus.deferred.clear();
+  petAct({kind:'focusStart',minutes:mins});
+  focus.timer=setInterval(()=>{
+    if(!focus.active||focus.paused||quitting)return;
+    focus.remainingSec=Math.max(0,focus.remainingSec-1);
+    if(focus.remainingSec<=0)stopFocus(true);
+    else push();
+  },1000);
+  push();
+}
 function align(){
   const b=pet.getBounds(),area=screen.getDisplayMatching(b).workArea,
     target=panelBox(),
     width=Math.min(area.width,target.width),height=Math.min(area.height,target.height),
     left=b.x-area.x,right=area.x+area.width-b.x-b.width;
-  const x=left>=width-10 || left>=right ? b.x-width+12 : b.x+b.width-12;
+  const placeLeft=left>=width-10 || left>=right;
+  const x=placeLeft ? b.x-width+12 : b.x+b.width-12;
   const y=b.y+b.height-height+3;
+  panelSide=placeLeft?'left':'right';
+  peekSide=computePeekSide();
   panel.setBounds(fitBounds({x,y,width,height},area));
   applyPanelOpacity();
   popup?.position();
@@ -78,6 +121,16 @@ function canAlert(){return !paused&&!locked&&!auth&&!quitting&&!needsPair;}
 function notify(rows){
   if(!canAlert()||alerts.prefs.mode==='off')return;
   if(alerts.prefs.mode==='bound'&&(!model.ready||rows[0]?.chatId!==model.chat?.chatId))return;
+  if(focus.active&&!focus.paused&&focus.deferAlerts){
+    for(const r of rows){
+      if(!validChat(r.chatId))continue;
+      const existing=focus.deferred.get(r.chatId);
+      if(existing)existing.count+=r.count;
+      else focus.deferred.set(r.chatId,{chatId:r.chatId,name:r.name,count:r.count});
+    }
+    push();
+    return;
+  }
   let hasBound=false;
   const enriched=rows.map(r=>{
     const bound=r.chatId===model.chat?.chatId;
@@ -107,7 +160,7 @@ function restartAlerts(){
   alerts.reset();popup.clear();boundBadge=0;previousUnread=model.unread;
   scheduleAlerts(2000);
 }
-function current(){return {...model.snapshot(),alerts:alerts.state(paused),auth,demo,paused,needsPair,custom:!!pictures?.portrait};}
+function current(){return {...model.snapshot(),alerts:alerts.state(paused),focus:focusSnapshot(),auth,demo,paused,needsPair,custom:!!pictures?.portrait};}
 function push(){
   if(!initialized||quitting)return;
   const data=current();
@@ -120,8 +173,12 @@ function push(){
   pictures?.sync();
   panel.webContents.send('state',data);
   const unread=canAlert()&&alerts.prefs.mode!=='off'?Math.min(boundBadge,data.unread):0;
-  pet.webContents.send('state',{prefs:data.prefs,error:data.error,paused,ready:data.ready,unread,alertPopup:Boolean(popup?.rows.length)});
-  tray?.setToolTip('Violet Desk · '+(unread?unread+' 条未读':data.chat?.name||'选择机器人'));
+  pet.webContents.send('state',{
+    prefs:data.prefs,error:data.error,paused,ready:data.ready,unread,
+    waiting:data.waiting,alertPopup:Boolean(popup?.rows.length),
+    peekSide,panelSide,panelOpen:Boolean(panel?.isVisible()),focus:data.focus,
+  });
+  tray?.setToolTip('Violet Desk · '+(focus.active?'专注中':unread?unread+' 条未读':data.chat?.name||'选择机器人'));
 }
 function hide(){
   panelPreview=null;
@@ -137,9 +194,14 @@ function show(action){
 }
 function toggle(){if(panel.isVisible())hide();else show('chat');}
 function pause(){paused=!paused;restartAlerts();push();schedule(paused?0:200);}
-function petAct(kind){
+function petAct(action){
   if(!initialized||quitting)return;
-  pet.webContents.send('action',{kind});
+  pet.webContents.send('action',typeof action==='string'?{kind:action}:action);
+}
+function toggleSoundFx(){
+  model.prefs={...model.prefs,soundFx:!model.prefs.soundFx};
+  try{save(model.prefs);}catch{}
+  push();
 }
 function menu(){
   const ember=model?.prefs?.character==='ember';
@@ -147,12 +209,14 @@ function menu(){
     {label:'打开对话',click:()=>show('chat')},
     {type:'separator'},
     {label:ember?'递一罐冰啤酒':'递一颗糖果',click:()=>petAct('treat')},
-    {label:ember?'抽一张 E-Card':'请教智慧之泉',click:()=>petAct('oracle')},
+    {label:ember?'E-Card 心理战…':'智慧之泉 · 决断与短谜…',click:()=>show('arcade')},
+    {label:focus.active?'管理专注计时…':'开启专注计时…',click:()=>show('focus')},
     {label:ember?'拍拍肩打气':'摸摸头',click:()=>petAct('headpat')},
     {label:'打声招呼',click:()=>petAct('greet')},
     {type:'separator'},
     {label:'角色与会话',click:()=>show('settings')},
     {label:'消息提醒…',click:()=>show('alerts')},
+    {label:model?.prefs?.soundFx?'关闭交互音效':'开启交互音效',click:toggleSoundFx},
     {label:paused?'继续接收消息':'暂停接收消息',click:pause},
     {type:'separator'},
     {label:'重置位置',click:()=>{placement=null;place();save(model.prefs);}},
@@ -189,7 +253,9 @@ ipcMain.on('move',(e,op)=>{
     moving=null;
     const b=pet.getBounds();
     placement=capturePlacement(b,screen.getDisplayMatching(b).workArea);
+    peekSide=computePeekSide();
     try{save(model.prefs);}catch{}
+    push();
   }
 });
 ipcMain.handle('desk',async(e,op,...args)=>{
@@ -200,7 +266,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
   }
   if(op==='viewerClose'&&pictures?.viewer?.webContents===e.sender){pictures.close();return {ok:true};}
   if(op==='portrait'&&(main||e.sender===pet.webContents))return {ok:true,data:pictures.portrait};
-  if(!main && (e.sender!==pet.webContents || !['toggle','settings','menu'].includes(op)))return {ok:false,message:'不支持此操作'};
+  if(!main && (e.sender!==pet.webContents || !['toggle','settings','menu','openArcade','openFocus'].includes(op)))return {ok:false,message:'不支持此操作'};
   try{
     let data;
     switch(op){
@@ -210,7 +276,27 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'quit':app.quit();break;
       case 'menu':menu();break;
       case 'settings':show('settings');break;
+      case 'openArcade':show('arcade');break;
+      case 'openFocus':show('focus');break;
       case 'later':pause();break;
+      case 'petSignal':{
+        const sig=args[0];
+        if(['arcadeWin','arcadeLose','arcadeDraw'].includes(sig)){
+          petAct({kind:'arcadeReact',outcome:sig==='arcadeWin'?'win':sig==='arcadeLose'?'lose':'draw'});
+        }else if(['typing','idle','sent','replied','repliedImage'].includes(sig)&&model.prefs.chatResonance){
+          petAct({kind:'signal',signal:sig});
+        }
+        break;
+      }
+      case 'focusAction':{
+        const cmd=args[0], opts=args[1]||{};
+        if(cmd==='start')startFocus(opts.minutes,opts.deferAlerts);
+        else if(cmd==='pause'&&focus.active){focus.paused=true;push();}
+        else if(cmd==='resume'&&focus.active){focus.paused=false;push();}
+        else if(cmd==='stop')stopFocus(false);
+        data=focusSnapshot();
+        break;
+      }
       case 'tryAlert':
         if(!locked)popup.show([{count:1}],true,typeof args[0]==='string'?args[0]:alerts.prefs.click);
         break;
@@ -298,7 +384,7 @@ ipcMain.handle('desk',async(e,op,...args)=>{
     return {ok:false,message:/[\u4e00-\u9fff]/.test(e.message)&&!e.code?e.message:'操作未完成，请检查本地设置。'};
   }
 });
-app.on('before-quit',()=>{quitting=true;clearTimeout(timer);clearTimeout(alertTimer);alerts?.reset();popup?.quit();});
+app.on('before-quit',()=>{quitting=true;clearTimeout(timer);clearTimeout(alertTimer);clearInterval(focus.timer);alerts?.reset();popup?.quit();});
 app.on('window-all-closed',()=>app.quit());
 app.on('activate',()=>show('chat'));
 app.on('second-instance',()=>show('chat'));
@@ -350,6 +436,26 @@ async function check(){
   };
   await shot(panel,'desk');
   await checkPet('library',500,750);
+  await script("$('openArcade').click()");
+  await delay(180);
+  assert.ok(await script("!$('sheet').hidden && !$('arcadeViolet').hidden"));
+  await script("$('optA').value='先修 Bug';$('optB').value='喝杯红茶';$('decideRun').click()");
+  await delay(140);
+  assert.ok(await script("!$('decideResult').hidden"));
+  await shot(panel,'arcade-violet');
+  await script("$('tabRiddle').click();$('riddleHintBtn').click();$('riddleAnswerBtn').click()");
+  assert.ok(await script("!$('riddleAnswerText').hidden"));
+  await script("$('sheetClose').click()");
+  await script("$('openFocus').click()");
+  await delay(160);
+  assert.ok(await script("!$('sheetFocus').hidden"));
+  await script("$('focusStartBtn').click()");
+  await delay(160);
+  assert.ok(focus.active && await actor("!$('focusPill').hidden"));
+  await shot(panel,'focus-running');
+  await script("$('focusStop').click();$('sheetClose').click()");
+  await delay(120);
+  assert.ok(!focus.active && await actor("$('focusPill').hidden"));
   await script("document.getElementById('settings').click()");
   await shot(panel,'preferences');
   await script("document.querySelector('[data-panel-size=compact]').click();$('panelOpacity').value='82';$('panelOpacity').dispatchEvent(new Event('input'))");
@@ -404,6 +510,13 @@ async function check(){
     }
     await actor("$('notice').hidden=true");
   }
+  await script("$('openArcade').click()");
+  await delay(180);
+  assert.ok(await script("!$('sheet').hidden && !$('arcadeEmber').hidden"));
+  await script("document.querySelector('.ecard-btn')?.click()");
+  await delay(160);
+  await shot(panel,'arcade-kaiji');
+  await script("$('sheetClose').click()");
   await script("document.getElementById('text').value='请帮我看一下 `status` 与 **关键线索**。';document.getElementById('text').dispatchEvent(new Event('input'));document.getElementById('send').click()");
   await delay(670);await model.poll();assert.equal(model.messages.length,2);
   assert.ok(await script("!!document.querySelector('#list code') && !!document.querySelector('#list strong')"));
@@ -584,7 +697,7 @@ async function boot(){
   const blockers=new Set();
   for(const [stop,start] of [['suspend','resume'],['lock-screen','unlock-screen']]){
     powerMonitor.on(stop,()=>{
-      blockers.add(stop);locked=true;pictures.close();clearTimeout(timer);restartAlerts();
+      blockers.add(stop);locked=true;pictures.close();focus.deferred.clear();clearTimeout(timer);restartAlerts();
     });
     powerMonitor.on(start,()=>{
       blockers.delete(stop);locked=blockers.size>0;

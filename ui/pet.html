@@ -14,8 +14,17 @@
     </div>
     <div id="fx" aria-hidden="true"></div>
   </div>
+  <div id="propDock" aria-label="快捷道具栏" hidden>
+    <button type="button" class="prop-btn" id="propTreat" title="递一颗糖果（可拖到角色身上）">🍬</button>
+    <button type="button" class="prop-btn" id="propArcade" title="智慧之泉 · 决断与短谜">🔮</button>
+    <button type="button" class="prop-btn" id="propFocus" title="书塔专注自习计时">⏳</button>
+  </div>
   <b id="badge" hidden></b>
-  <div id="tag"><i></i><span id="name"></span></div>
+  <div class="tag-row">
+    <button type="button" id="focusPill" title="点击管理专注计时" hidden></button>
+    <div id="tag"><i></i><span id="name"></span></div>
+  </div>
 </div>
-<script src="common.js"></script><script src="persona.js"></script><script src="face.js"></script><script src="pet.js"></script>
+<div id="dragProp" aria-hidden="true" hidden></div>
+<script src="common.js"></script><script src="persona.js"></script><script src="sound.js"></script><script src="face.js"></script><script src="pet.js"></script>
 </body></html>

@@ -9,7 +9,13 @@ function pet(character='violet', extraContext={}) {
   const nodes=new Map(),steps=[],actions=[];
   const get=id=>{
     if(!nodes.has(id))nodes.set(id,Object.assign(new EventTarget(),{
-      classList:{add(){},remove(){},toggle(){}},
+      classList:{
+        _set:new Set(),
+        add(...c){for(const x of c)this._set.add(x);},
+        remove(...c){for(const x of c)this._set.delete(x);},
+        toggle(c,force){if(force===undefined){if(this._set.has(c))this._set.delete(c);else this._set.add(c);}else if(force)this._set.add(c);else this._set.delete(c);},
+        contains(c){return this._set.has(c);},
+      },
       style:{setProperty(){}},
       hidden:true,closest:()=>null,setPointerCapture(){}
     }));
@@ -22,7 +28,9 @@ function pet(character='violet', extraContext={}) {
       listen(fn){listen=fn;},
       onAction(fn){onAction=fn;},
       toggle:()=>actions.push('chat'),
-      drag:step=>steps.push(step)
+      drag:step=>steps.push(step),
+      openArcade:()=>actions.push('arcade'),
+      openFocus:()=>actions.push('focus'),
     },
     chooseFace(){},
     expression:mode=>actions.push(mode),
@@ -32,12 +40,12 @@ function pet(character='violet', extraContext={}) {
   for(const file of ['common.js','persona.js','pet.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui',file),'utf8'),context,{filename:file});
   }
-  listen({prefs:{character,skins:{ember:0,violet:'library'}},unread:0,ready:true});
+  listen({prefs:{character,skins:{ember:0,violet:'library'},peekEdge:true,petTray:true,chatResonance:true,soundFx:false},unread:0,ready:true});
   const fire=(name,x,extra={})=>{
     get('pet').dispatchEvent(Object.assign(new Event(name),{button:0,screenX:x,screenY:95,pointerId:1,...extra}));
   };
   const tap=(shiftKey=false,extra={})=>{fire('pointerdown',10);fire('pointerup',11,{shiftKey,...extra});};
-  return {get,steps,actions,fire,tap,act:kind=>onAction(kind),context};
+  return {get,steps,actions,fire,tap,listen,act:kind=>onAction(kind),context};
 }
 
 test('dragging once and releasing on another screen never opens chat',()=>{
@@ -121,4 +129,45 @@ test('bound bot replies and other-chat alerts trigger distinct physical reaction
   violet.act('arriveOther');
   assert.equal(violet.actions.at(-1),'wink');
   assert.equal(violet.get('notice').hidden,true);
+});
+
+test('peek mode, prop dock and chat resonance strictly respect their preference toggles',()=>{
+  const v=pet('violet');
+  const base={character:'violet',skins:{ember:0,violet:'library'},peekEdge:true,petTray:true,chatResonance:true,soundFx:false};
+  v.listen({prefs:base,unread:0,ready:true,peekSide:'right',panelSide:'left',panelOpen:false});
+  assert.equal(v.get('pet').classList.contains('peek-right'),true);
+  assert.equal(v.get('propDock').hidden,false);
+
+  // Turning toggles off disables peek, hides prop dock, and suppresses chat signals.
+  v.listen({prefs:{...base,peekEdge:false,petTray:false,chatResonance:false},unread:0,ready:true,peekSide:'right',panelSide:'left',panelOpen:false});
+  assert.equal(v.get('pet').classList.contains('peek-right'),false);
+  assert.equal(v.get('propDock').hidden,true);
+  v.act({kind:'signal',signal:'typing'});
+  assert.equal(v.get('pet').classList.contains('glance-left'),false);
+
+  // Turning resonance back on reacts to typing and reply signals.
+  v.listen({prefs:base,unread:0,ready:true,peekSide:'',panelSide:'left',panelOpen:true});
+  v.act({kind:'signal',signal:'typing'});
+  assert.equal(v.get('pet').classList.contains('glance-left'),true);
+  v.act({kind:'signal',signal:'replied'});
+  assert.equal(v.actions.at(-1),'happy');
+});
+
+test('rapid horizontal drag shaking triggers dizzy reaction and focus mode scolds pokes until completion',()=>{
+  const k=pet('ember');
+  const base={character:'ember',skins:{ember:0,violet:'library'},peekEdge:true,petTray:true,chatResonance:true,soundFx:false};
+  // Shake back and forth rapidly while dragging
+  k.fire('pointerdown',200);
+  for(const x of [240,180,240,180,240,180,240])k.fire('pointermove',x);
+  assert.match(k.get('notice').textContent,/天旋地转|晕倒/);
+  k.fire('pointerup',240);
+
+  // Active focus shows countdown pill, scolds pokes, and reports deferred alerts on finish
+  k.listen({prefs:base,unread:0,ready:true,focus:{active:true,paused:false,remainingSec:125,deferred:2}});
+  assert.equal(k.get('focusPill').hidden,false);
+  assert.match(k.get('focusPill').textContent,/02:05.*\+2/);
+  k.tap(true);
+  assert.match(k.get('notice').textContent,/冲刺|撑过/);
+  k.act({kind:'focusDone',deferred:2});
+  assert.match(k.get('notice').textContent,/2 处飞书动静/);
 });

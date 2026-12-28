@@ -1,5 +1,5 @@
 'use strict';
-let state, draft, currentId='', previous='', toastTimer, submitting=false, whisperCursor=0;
+let state, draft, currentId='', previous='', toastTimer, submitting=false, whisperCursor=0, typingPing=0, lastMsgCount=0;
 let alertDraft, savedAlerts, alertDirectory, lastMode='all', saving=false, alertAuth=false;
 const drafts=new Map();
 let parkedDraft=null;
@@ -140,6 +140,7 @@ function render(next){
     if(currentId)drafts.set(currentId,$('text').value);
     currentId=next.chat?.chatId||'';
     $('text').value=drafts.get(currentId)||'';
+    lastMsgCount=next.messages.length;
   }
   state=next;
   const {prefs,chat,ready,sending,loading,waiting,messages,error,paused,demo,auth}=state;
@@ -149,6 +150,15 @@ function render(next){
   const copy=getPersona(prefs.character).panel;
   if(!draft)theme(prefs);
   if(!draft)$('character').textContent=persona.name;
+  $('openFocus').classList.toggle('focus-on',Boolean(state.focus?.active));
+  if(typeof renderSheet==='function'&&!$('sheet').hidden)renderSheet();
+  if(!changed&&messages.length>lastMsgCount&&prefs.chatResonance!==false){
+    const newest=messages.at(-1);
+    if(newest&&newest.role==='bot'&&!newest.deleted){
+      desk.petSignal(newest.image?'repliedImage':'replied').catch(()=>{});
+    }
+  }
+  lastMsgCount=messages.length;
   $('status').textContent=auth?'等待飞书授权':loading?'正在连接飞书':paused?'已暂停接收':demo?'离线体验':error?'同步异常':ready?'飞书已连接':'未连接';
   $('dot').classList.toggle('alerted',Boolean(error||!ready||paused||demo));
   $('status').title=next.synced?'上次同步 '+new Date(next.synced).toLocaleTimeString():'';
@@ -258,6 +268,10 @@ function fillLists(){
   sel.disabled=!state.bots.length;
   $('interval').value=String(draft.interval);
   $('pinned').checked=draft.pinned;
+  $('peekEdge').checked=draft.peekEdge!==false;
+  $('petTray').checked=draft.petTray!==false;
+  $('chatResonance').checked=draft.chatResonance!==false;
+  $('soundFx').checked=draft.soundFx!==false;
   $('panelOpacity').value=String(draft.panelOpacity??100);
   $('opacityVal').textContent=(draft.panelOpacity??100)+'%';
   document.querySelectorAll('[data-panel-size]').forEach(el=>el.classList.toggle('selected',el.dataset.panelSize===(draft.panelSize||'standard')));
@@ -465,10 +479,21 @@ function preferences(tab){
   paint();
   if(state.custom&&!portraitData)desk.portrait().then(data=>{portraitData=data;if(draft)paint();});
 }
+function syncFormToDraft(){
+  if(!draft)return;
+  if($('recipient').value)draft.binding=$('recipient').value;
+  draft.interval=Number($('interval').value);
+  draft.pinned=$('pinned').checked;
+  draft.peekEdge=$('peekEdge').checked;
+  draft.petTray=$('petTray').checked;
+  draft.chatResonance=$('chatResonance').checked;
+  draft.soundFx=$('soundFx').checked;
+}
 function back(keepSettings=false){
   if(!state)return;
   if(draft)desk.previewPanel(null).catch(()=>{});
   if(draft&&keepSettings){
+    syncFormToDraft();
     parkedDraft=draft;
     toast('设置已暂存，重新打开设置即可继续编辑。');
   }else if(draft){
@@ -558,6 +583,8 @@ on('apply',async()=>{
   if(state.bots.length&&!$('recipient').value&&!alertsChanged()){preferences('Account');throw Error('请选择收件人。');}
   draft.binding=$('recipient').value||state.prefs.binding;
   draft.interval=Number($('interval').value);draft.pinned=$('pinned').checked;
+  draft.peekEdge=$('peekEdge').checked;draft.petTray=$('petTray').checked;
+  draft.chatResonance=$('chatResonance').checked;draft.soundFx=$('soundFx').checked;
   saving=true;updateApply();
   try{await desk.apply(draft,alertsChanged()?alertConfig(alertDraft):undefined);back();}
   finally{saving=false;updateApply();}
@@ -579,19 +606,30 @@ async function send(){
     await desk.send(id,text);
     drafts.delete(id);
     if(id===currentId&&$('text').value===text)$('text').value='';
+    if(state?.prefs?.chatResonance!==false)desk.petSignal('sent').catch(()=>{});
     requestAnimationFrame(goBottom);
   }catch(e){toast(e.message);}
   finally{submitting=false;validate();$('text').focus();}
 }
 on('send',send);
-$('text').addEventListener('input',validate);
+$('text').addEventListener('input',()=>{
+  validate();
+  if(state?.prefs?.chatResonance!==false&&$('text').value.trim()){
+    const now=Date.now();
+    if(now-typingPing>1200){typingPing=now;desk.petSignal('typing').catch(()=>{});}
+  }
+});
 $('text').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
     e.preventDefault();if(!e.repeat)send();
   }
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(draft)back();else desk.hide();}
+  if(e.key==='Escape'){
+    if(typeof closeSheet==='function'&&!$('sheet').hidden)closeSheet();
+    else if(draft)back();
+    else desk.hide();
+  }
   else if((e.metaKey||e.ctrlKey)&&e.key===','){e.preventDefault();preferences('Account');}
   else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='r'&&!draft&&!$('refresh').disabled){
     e.preventDefault();$('refresh').click();
@@ -601,6 +639,8 @@ draggable($('bar'));
 desk.onAction(action=>{
   if(action==='settings')preferences('Look');
   else if(action==='alerts')preferences('Alerts');
+  else if(action==='arcade'&&typeof openSheet==='function')openSheet('arcade');
+  else if(action==='focus'&&typeof openSheet==='function')openSheet('focus');
   else if(action!=='alertChat'||!saving)back(action==='alertChat');
 });
 desk.listen(render);
