@@ -356,6 +356,9 @@ ipcMain.handle('desk',async(e,op,...args)=>{
       case 'pickPortrait':
         if(demo)throw Error('请在正式模式导入本机立绘。');
         data=await pictures.choose();if(data)push();break;
+      case 'pickImage':
+        if(auth||model.sending||!model.ready)throw Error('当前无法选择图片。');
+        data=await pictures.chooseAttachment();break;
       case 'openChat':
         if(!demo&&model.ready)await openFeishuChat(model.chat.chatId);
         break;
@@ -363,6 +366,13 @@ ipcMain.handle('desk',async(e,op,...args)=>{
         if(demo||!auth) {
           await model.send(args[0],args[1]);schedule(demo?550:1500);
         } else throw Error('授权尚未完成。');
+        break;
+      case 'sendImage':
+        if(demo||!auth){
+          const sent=await model.sendImage(args[0],args[1],args[2]||'');
+          if(sent?.id)pictures.remember(args[0],sent.id,args[1]);
+          schedule(demo?550:1500);
+        }else throw Error('授权尚未完成。');
         break;
       case 'apply':{
         if(auth)throw Error('请先完成授权。');
@@ -560,6 +570,14 @@ async function check(){
   await script("$('text').value='line\\n'.repeat(8);$('text').dispatchEvent(new Event('input'));$('bottom').hidden=false");
   assert.ok(await script("$('text').offsetHeight>=120 && $('bottom').getBoundingClientRect().bottom<=$('composer').getBoundingClientRect().top"));
   await script("$('text').value='';$('text').dispatchEvent(new Event('input'));$('bottom').hidden=true");
+  // Exercise outbound image attachment preview + combined caption send in the composer.
+  const demoPng=nativeImage.createFromPath(asset('icon.png')).toDataURL();
+  await script(`setAttachment({dataUrl:${JSON.stringify(demoPng)},name:'demo.png',size:4096})`);
+  assert.ok(await script("!$('attachBar').hidden && !$('send').disabled"));
+  await script("$('text').value='帮我看看这张图';$('text').dispatchEvent(new Event('input'));$('send').click()");
+  await delay(670);await model.poll();
+  assert.ok(await script("$('attachBar').hidden && $('text').value===''"));
+  assert.ok(model.messages.some(m=>m.role==='me'&&m.image&&m.text==='帮我看看这张图'));
   const time=Date.now();
   model.api.mail.push({id:'sample',chatId:model.chat.chatId,text:'图片',image:true,role:'bot',createdAt:time,updatedAt:time});
   await model.poll();

@@ -1,5 +1,5 @@
 'use strict';
-const {randomUUID} = require('node:crypto');
+const {randomUUID,createHash} = require('node:crypto');
 const DEFAULT_BOT = '\u4f0a\u85e4\u5f00\u53f8';
 const defaults = {
   character:'violet',
@@ -163,6 +163,29 @@ class Session {
       const sent=await this.api.send(chatId,text,randomUUID());
       if(!this.known.has(sent.id))this.merge([{...sent,text,createdAt,updatedAt:0,pending:true,role:'me',deleted:false}],false);
       this.waiting=true;this.fast=Date.now()+90000;
+    }catch(e){this.uncertain.set(key,Date.now());throw e;}
+    finally{this.sending=false;this.notify();}
+  }
+  async sendImage(chatId,dataUrl,text=''){
+    if(!this.ready||chatId!==this.chat?.chatId)throw Error('会话已变更，请确认收件人。');
+    if(this.sending)throw Error('请等待上一条发送完成。');
+    if(typeof dataUrl!=='string'||!dataUrl.startsWith('data:image/'))throw Error('请选择有效的图片。');
+    if(typeof text!=='string'||text.length>4000)throw Error('附带文字不能超过 4000 个字符。');
+    const caption=text.trim();
+    const digest=createHash('sha256').update(chatId).update('\0').update(caption).update('\0').update(dataUrl).digest('hex');
+    const key='img:'+digest;
+    for(const [entry,time] of this.uncertain)if(Date.now()-time>=30000)this.uncertain.delete(entry);
+    if(this.uncertain.has(key))
+      throw Error('上一张图片发送状态未知，请在飞书核对，30 秒内不重复发送。');
+    this.sending=true;this.notify();
+    const createdAt=Date.now();
+    try{
+      const sent=await this.api.sendImage(chatId,dataUrl,caption,randomUUID());
+      if(!this.known.has(sent.id)){
+        this.merge([{...sent,text:caption||'图片',image:true,createdAt,updatedAt:0,pending:true,role:'me',deleted:false}],false);
+      }
+      this.waiting=true;this.fast=Date.now()+90000;
+      return sent;
     }catch(e){this.uncertain.set(key,Date.now());throw e;}
     finally{this.sending=false;this.notify();}
   }

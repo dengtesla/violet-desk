@@ -294,3 +294,28 @@ test('unconfirmed writes are not retried, even across reconnects or intervening 
   await session.send(A, '再次核对');
   assert.equal(attempts.length, 4);
 });
+
+test('sendImage reconciles optimistic image messages and guards against duplicate uncertain sends', async t => {
+  const { session, state, api, mailbox } = fixture(t);
+  await session.connect();
+  const sampleUrl = 'data:image/png;base64,' + Buffer.from('test').toString('base64');
+  const calls = [];
+  api.sendImage = async (chatId, dataUrl, caption, uuid) => {
+    calls.push({ chatId, dataUrl, caption, uuid });
+    if (calls.length === 1) throw new Error('网络超时');
+    return { id: 'om_img1', chatId };
+  };
+  await assert.rejects(session.sendImage(A, 'not-an-image'), /图片/);
+  await assert.rejects(session.sendImage(A, sampleUrl, '附言'), /网络超时/);
+  await assert.rejects(session.sendImage(A, sampleUrl, '附言'), /30/);
+  t.mock.timers.tick(30001);
+  const sent = await session.sendImage(A, sampleUrl, '附言');
+  assert.deepEqual(sent, { id: 'om_img1', chatId: A });
+  assert.equal(state().waiting, true);
+  assert.equal(state().messages.length, 1);
+  assert.equal(state().messages[0].image, true);
+  assert.equal(state().messages[0].text, '附言');
+  mailbox[A].unshift(msg(1, { id: 'om_img1', role: 'me', text: '附言', image: true }));
+  await session.poll();
+  assert.equal(state().messages.length, 1);
+});

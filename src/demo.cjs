@@ -49,6 +49,17 @@ class Demo {
     setTimeout(()=>this.answer(chatId),350);
     return {chatId,id};
   }
+  async sendImage(chatId,dataUrl,text=''){
+    const t=Date.now(), id='om_m'+this.n++;
+    const caption=typeof text==='string'?text.trim():'';
+    this.mail.push({id,chatId,role:'me',text:caption||'图片',image:true,dataUrl,createdAt:t,updatedAt:t});
+    setTimeout(()=>this.answer(chatId),350);
+    return {chatId,id};
+  }
+  async image(chatId,messageId){
+    const hit=this.mail.find(m=>m.chatId===chatId&&m.id===messageId&&m.dataUrl);
+    return hit?hit.dataUrl:null;
+  }
   answer(chatId){
     const t=Date.now();
     const who=typeof this.character==='function'?this.character():'violet';

@@ -190,6 +190,28 @@ async function loadPreview(dir) {
   }
 }
 
+// Decode and verify an outbound data URL strictly by binary magic bytes and dimensions.
+function decodeImageDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') throw new Error('请选择有效的图片。');
+  const match = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+  if (!match) throw new Error('仅支持发送 PNG、JPEG、WebP 或 GIF 图片。');
+  const b64 = match[1].replace(/\s+/g, '');
+  if (!b64 || Math.floor(b64.length * 3 / 4) > MAX_IMAGE + 4) {
+    throw new Error('图片过大，请控制在 8 MB 以内。');
+  }
+  const bytes = Buffer.from(b64, 'base64');
+  if (!bytes.length || bytes.length > MAX_IMAGE) throw new Error('图片过大，请控制在 8 MB 以内。');
+  const type = imageType(bytes);
+  if (!type) throw new Error('图片格式不支持或尺寸过大，请使用 PNG、JPEG、WebP 或 GIF。');
+  return { bytes, type, ext: type === 'jpeg' ? 'jpg' : type };
+}
+
+function buildPostWithImage(text, imageKeyValue) {
+  const lines = text.split(/\r?\n/).map(line => [{ tag: 'text', text: line }]);
+  lines.push([{ tag: 'img', image_key: imageKeyValue }]);
+  return JSON.stringify({ zh_cn: { title: '', content: lines } });
+}
+
 function milliseconds(value) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n <= 0) return 0;
@@ -490,6 +512,68 @@ class Feishu {
     }
     return { id: data.message_id, chatId };
   }
+
+  async sendImage(chatId, dataUrl, text = '', uuid = randomUUID()) {
+    this.#check(chatId);
+    if (typeof text !== 'string' || text.length > 4000) throw new Error('附带文字不能超过 4000 个字符。');
+    if (typeof uuid !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,49}$/.test(uuid)) throw new Error('发送标识无效。');
+    const { bytes, ext } = decodeImageDataUrl(dataUrl);
+    const caption = text.trim();
+    let dir;
+    try {
+      dir = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'violet-send-'));
+      const filename = 'upload.' + ext;
+      await fs.writeFile(path.join(dir, filename), bytes, { mode: 0o600 });
+      let data;
+      if (caption) {
+        let uploaded;
+        try {
+          uploaded = await this.#request(
+            ['im', 'images', 'create', '--data', JSON.stringify({ image_type: 'message' }), '--file', 'image=' + filename],
+            '', { cwd: dir },
+          );
+        } catch (err) {
+          if (err.message.includes('权限不足')) {
+            throw new Error('发送图片权限不足，请在飞书应用开通用户身份 im:resource 权限并重新授权。');
+          }
+          throw new Error(err.message + ' 请先在飞书核对是否已发出。');
+        }
+        const uploadedKey = uploaded?.image_key;
+        if (typeof uploadedKey !== 'string' || !/^img_[A-Za-z0-9_-]{1,256}$/.test(uploadedKey)) {
+          throw new Error('图片上传失败，请稍后重试。');
+        }
+        try {
+          data = await this.#request(
+            ['im', '+messages-send', '--chat-id', chatId, '--msg-type', 'post', '--content', '-', '--idempotency-key', uuid],
+            buildPostWithImage(caption, uploadedKey),
+          );
+        } catch (err) {
+          throw new Error(err.message + ' 请先在飞书核对是否已发出。');
+        }
+      } else {
+        try {
+          data = await this.#request(
+            ['im', '+messages-send', '--chat-id', chatId, '--image', filename, '--idempotency-key', uuid],
+            '', { cwd: dir },
+          );
+        } catch (err) {
+          if (err.message.includes('权限不足')) {
+            throw new Error('发送图片权限不足，请在飞书应用开通用户身份 im:resource 权限并重新授权。');
+          }
+          throw new Error(err.message + ' 请先在飞书核对是否已发出。');
+        }
+      }
+      if (typeof data.message_id !== 'string' || !data.message_id || (data.chat_id !== undefined && data.chat_id !== chatId)) {
+        throw new Error('发送状态未确认，请先在飞书核对，避免重复发送。');
+      }
+      return { id: data.message_id, chatId };
+    } finally {
+      if (dir) {
+        try { await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); }
+        catch { throw new Error('无法清理系统临时图片，请检查本机文件权限。'); }
+      }
+    }
+  }
 }
 
-module.exports = { Feishu, resolveCli, PROFILE, SCOPES };
+module.exports = { Feishu, resolveCli, PROFILE, SCOPES, imageType, decodeImageDataUrl };

@@ -1,6 +1,7 @@
 'use strict';
 let state, draft, currentId='', previous='', toastTimer, submitting=false, whisperCursor=0, typingPing=0, lastMsgCount=0;
 let alertDraft, savedAlerts, alertDirectory, lastMode='all', saving=false, alertAuth=false;
+let pendingImage=null, dragDepth=0;
 const drafts=new Map();
 let parkedDraft=null;
 const photos=new IntersectionObserver(entries=>{
@@ -125,8 +126,56 @@ function resizeInput(){
   $('charCount').hidden=len<3000;
   if(len>=3000)$('charCount').textContent=len+' / 4000';
 }
+function formatBytes(n){
+  if(!Number.isFinite(n)||n<=0)return '';
+  if(n<1024)return n+' B';
+  if(n<1048576)return Math.round(n/1024)+' KB';
+  return (n/1048576).toFixed(1)+' MB';
+}
+function setAttachment(img){
+  pendingImage=img||null;
+  $('attachBar').hidden=!pendingImage;
+  if(pendingImage){
+    const preview=document.createElement('img');
+    preview.alt='待发送图片预览';
+    preview.src=pendingImage.dataUrl;
+    $('attachThumb').replaceChildren(preview);
+    $('attachName').textContent=pendingImage.name||'待发送图片';
+    const sz=formatBytes(pendingImage.size);
+    $('attachSize').textContent=(sz?sz+' · ':'')+'可直接发送，或补充文字一起发';
+  }else{
+    $('attachThumb').replaceChildren();
+  }
+  validate();
+}
+function readImageFile(file){
+  if(!file)return;
+  const mime=String(file.type||'').toLowerCase();
+  if(!['image/png','image/jpeg','image/jpg','image/webp','image/gif'].includes(mime)){
+    toast('仅支持发送 PNG、JPEG、WebP 或 GIF 图片。');
+    return;
+  }
+  if(file.size>8*1024*1024){
+    toast('图片过大，请控制在 8 MB 以内。');
+    return;
+  }
+  const reader=new FileReader();
+  reader.onload=()=>{
+    if(typeof reader.result==='string'&&reader.result.startsWith('data:image/')){
+      setAttachment({dataUrl:reader.result,name:file.name||'剪贴板图片',size:file.size});
+      $('text').focus();
+    }else{
+      toast('无法读取该图片，请重试。');
+    }
+  };
+  reader.onerror=()=>toast('无法读取该图片，请重试。');
+  reader.readAsDataURL(file);
+}
 function validate(){
-  $('send').disabled=!!(!state?.ready || state.sending || submitting || state.auth || !$('text').value.trim());
+  const blocked=!state?.ready || state.sending || submitting || state.auth;
+  $('send').disabled=Boolean(blocked || (!$('text').value.trim() && !pendingImage));
+  $('pickImage').disabled=Boolean(blocked);
+  $('attachClear').disabled=Boolean(state?.sending || submitting);
   resizeInput();
 }
 function nearEnd(){const e=$('scroll');return e.scrollHeight-e.clientHeight-e.scrollTop<65;}
@@ -140,6 +189,7 @@ function render(next){
     if(currentId)drafts.set(currentId,$('text').value);
     currentId=next.chat?.chatId||'';
     $('text').value=drafts.get(currentId)||'';
+    setAttachment(null);
     lastMsgCount=next.messages.length;
   }
   state=next;
@@ -603,18 +653,62 @@ on('bottom',goBottom);$('scroll').onscroll=()=>{if(nearEnd())$('bottom').hidden=
 async function send(){
   validate();
   if($('send').disabled||draft)return;
-  const id=currentId,text=$('text').value;
+  const id=currentId,text=$('text').value,photo=pendingImage;
   submitting=true;validate();
   try{
-    await desk.send(id,text);
-    drafts.delete(id);
-    if(id===currentId&&$('text').value===text)$('text').value='';
+    if(photo){
+      await desk.sendImage(id,photo.dataUrl,text);
+      if(id===currentId){
+        setAttachment(null);
+        if($('text').value===text)$('text').value='';
+      }
+      drafts.delete(id);
+    }else{
+      await desk.send(id,text);
+      drafts.delete(id);
+      if(id===currentId&&$('text').value===text)$('text').value='';
+    }
     if(state?.prefs?.chatResonance!==false)desk.petSignal('sent').catch(()=>{});
     requestAnimationFrame(goBottom);
   }catch(e){toast(e.message);}
   finally{submitting=false;validate();$('text').focus();}
 }
 on('send',send);
+on('pickImage',async()=>{
+  if($('pickImage').disabled||draft)return;
+  const picked=await desk.pickImage();
+  if(picked){setAttachment(picked);$('text').focus();}
+});
+on('attachClear',()=>{setAttachment(null);$('text').focus();});
+document.addEventListener('paste',e=>{
+  if(draft||$('chat').hidden||$('pickImage').disabled)return;
+  const items=[...(e.clipboardData?.items||[])];
+  const imgItem=items.find(it=>it.kind==='file'&&String(it.type||'').startsWith('image/'));
+  if(!imgItem)return;
+  e.preventDefault();
+  readImageFile(imgItem.getAsFile());
+});
+$('chat').addEventListener('dragenter',e=>{
+  if(draft||$('pickImage').disabled||!e.dataTransfer?.types?.includes('Files'))return;
+  e.preventDefault();dragDepth++;$('composer').classList.add('drop-over');
+});
+$('chat').addEventListener('dragover',e=>{
+  if(draft||$('pickImage').disabled||!e.dataTransfer?.types?.includes('Files'))return;
+  e.preventDefault();e.dataTransfer.dropEffect='copy';
+});
+$('chat').addEventListener('dragleave',e=>{
+  if(!dragDepth)return;
+  e.preventDefault();dragDepth=Math.max(0,dragDepth-1);
+  if(!dragDepth)$('composer').classList.remove('drop-over');
+});
+$('chat').addEventListener('drop',e=>{
+  dragDepth=0;$('composer').classList.remove('drop-over');
+  if(draft||$('pickImage').disabled||!e.dataTransfer?.files?.length)return;
+  e.preventDefault();
+  const files=[...e.dataTransfer.files];
+  const img=files.find(f=>String(f.type||'').startsWith('image/'))||files[0];
+  readImageFile(img);
+});
 $('text').addEventListener('input',()=>{
   validate();
   if(state?.prefs?.chatResonance!==false&&$('text').value.trim()){

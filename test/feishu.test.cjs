@@ -261,3 +261,61 @@ test('oversized and non-image files, directory tricks and access failures clean 
   }
   assert.equal(new Set(calls.slice(2).map(c => c.options.cwd)).size, 6);
 });
+
+test('sendImage uploads validated images cleanly, supports image+caption post messages, and deletes temp files', async () => {
+  const pngUrl = 'data:image/png;base64,' + png.toString('base64');
+  let seenUploadBytes = null;
+  const { cli, calls } = setup(
+    directory,
+    async ({ cwd }) => {
+      seenUploadBytes = await fs.readFile(path.join(cwd, 'upload.png'));
+      return { message_id: 'om_sent_img', chat_id: chat };
+    },
+    async ({ cwd }) => {
+      assert.ok((await fs.readFile(path.join(cwd, 'upload.png'))).equals(png));
+      return { image_key: key };
+    },
+    { message_id: 'om_sent_post', chat_id: chat },
+  );
+  await cli.bots();
+
+  // Image-only send uses --image with a relative filename in a private temp cwd
+  assert.deepEqual(await cli.sendImage(chat, pngUrl, '', 'img-key-1'), { id: 'om_sent_img', chatId: chat });
+  assert.ok(seenUploadBytes.equals(png));
+  assert.deepEqual(calls[1].args, ['--profile', 'fixture', 'im', '+messages-send', '--chat-id', chat,
+    '--image', 'upload.png', '--idempotency-key', 'img-key-1', '--as', 'user', '--format', 'json']);
+  await assert.rejects(fs.stat(calls[1].options.cwd), { code: 'ENOENT' });
+
+  // Image + caption uploads via im images create and sends one combined post message
+  assert.deepEqual(await cli.sendImage(chat, pngUrl, '第一行\n第二行', 'img-key-2'), { id: 'om_sent_post', chatId: chat });
+  assert.deepEqual(calls[2].args, ['--profile', 'fixture', 'im', 'images', 'create',
+    '--data', JSON.stringify({ image_type: 'message' }), '--file', 'image=upload.png', '--as', 'user', '--format', 'json']);
+  assert.deepEqual(calls[3].args, ['--profile', 'fixture', 'im', '+messages-send', '--chat-id', chat,
+    '--msg-type', 'post', '--content', '-', '--idempotency-key', 'img-key-2', '--as', 'user', '--format', 'json']);
+  assert.deepEqual(JSON.parse(calls[3].input), {
+    zh_cn: { title: '', content: [[{ tag: 'text', text: '第一行' }], [{ tag: 'text', text: '第二行' }], [{ tag: 'img', image_key: key }]] },
+  });
+  await assert.rejects(fs.stat(calls[2].options.cwd), { code: 'ENOENT' });
+});
+
+test('sendImage rejects invalid payloads before CLI execution and surfaces im:resource permission hints', async () => {
+  const pngUrl = 'data:image/png;base64,' + png.toString('base64');
+  const fakePng = 'data:image/png;base64,' + Buffer.from('<svg onload="alert(1)"></svg>').toString('base64');
+  const { cli, calls } = setup(
+    directory,
+    { raw: { code: 1, stderr: JSON.stringify({ error: { type: 'permission', message: 'fixture-private' } }) } },
+  );
+  await cli.bots();
+  await assert.rejects(cli.sendImage('oc_other', pngUrl), /选择/);
+  await assert.rejects(cli.sendImage(chat, fakePng), /格式不支持/);
+  await assert.rejects(cli.sendImage(chat, 'data:text/plain;base64,YQ=='), /仅支持/);
+  await assert.rejects(cli.sendImage(chat, pngUrl, 'x'.repeat(4001)), /4000/);
+  assert.equal(calls.length, 1);
+
+  await assert.rejects(cli.sendImage(chat, pngUrl, '', 'img-perm'), err => {
+    assert.match(err.message, /im:resource/);
+    assert.doesNotMatch(err.message, /fixture-private/);
+    return true;
+  });
+  await assert.rejects(fs.stat(calls[1].options.cwd), { code: 'ENOENT' });
+});
