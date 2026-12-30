@@ -33,11 +33,13 @@ class Demo {
     }));
   }
   async notificationTopicChat(id){return id==='oc_topics';}
-  async notificationSearch(){
-    const items=this.mail.map(row=>({meta_data:{chat_id:row.chatId,
-      message_id:row.id.startsWith('om_')?row.id:'om_'+row.id,
-      is_p2p_chat:['oc_local','oc_stars','oc_lin'].includes(row.chatId),
-      from_id:row.role==='me'?'ou_me':'ou_bot',create_time:new Date(row.createdAt).toISOString()}}));
+  async notificationSearch({isAtMe}={}){
+    const items=this.mail
+      .filter(row=>!isAtMe||row.atMe)
+      .map(row=>({meta_data:{chat_id:row.chatId,
+        message_id:row.id.startsWith('om_')?row.id:'om_'+row.id,
+        is_p2p_chat:['oc_local','oc_stars','oc_lin'].includes(row.chatId),
+        from_id:row.role==='me'?'ou_me':'ou_bot',create_time:new Date(row.createdAt).toISOString()}}));
     return {items,has_more:false};
   }
   async history(chatId){

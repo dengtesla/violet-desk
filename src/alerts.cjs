@@ -60,8 +60,10 @@ function summary(row,self,floor,end,selected,directOnly=false){
 
 // Check only new, unmuted group hits. Keep failures retryable within the
 // existing search overlap without blocking private messages or other groups.
-async function groupVisibility(api,records,current){
-  const visible=new Set(),retry=new Set(),topics=new Map();
+// Topic/thread replies stay silent in both ordinary and topic groups unless
+// they directly @mention the user (Feishu has no API for followed topics).
+async function groupVisibility(api,records,current,range){
+  const visible=new Set(),retry=new Set(),replies=[];
   for(const batch of batches(records,50)){
     if(!current())break;
     let meta;
@@ -78,12 +80,35 @@ async function groupVisibility(api,records,current){
       if(!matches.length){retry.add(item.id);continue;}
       if(matches.length!==1||matches[0].chatId!==item.chatId||matches[0].skip)continue;
       if(!matches[0].reply){visible.add(item.id);continue;}
-      if(!topics.has(item.chatId)){
-        try{topics.set(item.chatId,await api.notificationTopicChat(item.chatId));}
-        catch{topics.set(item.chatId,null);}
+      replies.push(item);
+    }
+  }
+  if(replies.length&&current()){
+    const replyById=new Map(replies.map(r=>[r.id,r.chatId]));
+    const replyChats=[...new Set(replies.map(r=>r.chatId))];
+    for(const chatIds of batches(replyChats,10)){
+      if(!current())break;
+      const batchReplies=replies.filter(r=>chatIds.includes(r.chatId));
+      let token;
+      const pages=new Set();
+      try{
+        do{
+          const page=await api.notificationSearch({start:range.start,end:range.end,chatIds,isAtMe:true,token});
+          if(!current())break;
+          if(!Array.isArray(page.items))throw Error('invalid page');
+          for(const row of page.items){
+            const id=row?.meta_data?.message_id;
+            const cid=row?.meta_data?.chat_id;
+            if(replyById.get(id)===cid)visible.add(id);
+          }
+          if(!page.has_more)break;
+          token=page.page_token;
+          if(!token||typeof token!=='string'||pages.has(token)||pages.size>=39)throw Error('pagination');
+          pages.add(token);
+        }while(token);
+      }catch{
+        for(const item of batchReplies)if(!visible.has(item.id))retry.add(item.id);
       }
-      if(topics.get(item.chatId)===true)visible.add(item.id);
-      else if(topics.get(item.chatId)===null)retry.add(item.id);
     }
   }
   return {visible,retry};
@@ -215,7 +240,12 @@ class Alerts {
       const allowed=chatIds.length?await this.api.unmuted(chatIds,true):new Set();
       if(!current())return;
       const candidates=pendingItems.filter(item=>allowed.has(item.chatId));
-      const {visible,retry}=await groupVisibility(this.api,candidates.filter(item=>!item.direct),current);
+      const {visible,retry}=await groupVisibility(
+        this.api,
+        candidates.filter(item=>!item.direct),
+        current,
+        {start:formatTime(from),end:formatTime(end)},
+      );
       if(!current())return;
       const visibleItems=candidates.filter(item=>item.direct||visible.has(item.id));
       let alreadyRead=new Set();

@@ -145,14 +145,20 @@ test('internal search and name lookups use the personal account, stdin filters, 
   assert.deepEqual(JSON.parse(calls[2].input), { chat_ids: chatIds });
 });
 
-test('notificationSearch forwards valid chatType filters and rejects unsupported values', async () => {
-  const { api, calls } = fixture({ items: [] });
+test('notificationSearch forwards valid chatType and isAtMe filters and rejects unsupported values', async () => {
+  const { api, calls } = fixture({ items: [] }, { items: [] });
   await assert.rejects(api.notificationSearch({ start: 101, end: 500, chatType: 'topic' }));
+  await assert.rejects(api.notificationSearch({ start: 101, end: 500, isAtMe: 'yes' }));
   assert.equal(calls.length, 0);
   await api.notificationSearch({ start: 101, end: 500, chatType: 'p2p' });
+  await api.notificationSearch({ start: 101, end: 500, chatIds: ['oc_group'], isAtMe: true });
   assert.deepEqual(JSON.parse(calls[0].input), {
     query: '',
     filter: { time_range: { start_time: 101, end_time: 500 }, chat_type: 'p2p' },
+  });
+  assert.deepEqual(JSON.parse(calls[1].input), {
+    query: '',
+    filter: { time_range: { start_time: 101, end_time: 500 }, chat_ids: ['oc_group'], is_at_me: true },
   });
 });
 

@@ -623,6 +623,14 @@ async function check(){
   await alerts.poll();
   assert.equal(popup.rows.length,0);
   assert.equal(popup.win.isVisible(),false);
+  // A thread reply that directly @mentions the user still surfaces cleanly.
+  model.api.answer('oc_books');
+  model.api.mail.at(-1).inThread=true;
+  model.api.mail.at(-1).atMe=true;
+  await alerts.poll();
+  assert.equal(popup.rows.length,1);
+  assert.equal(popup.rows[0].chatId,'oc_books');
+  popup.clear();
   for(const id of ['oc_books','oc_books','oc_lin','oc_local'])model.api.answer(id);
   await alerts.poll();await alerts.poll();
   assert.equal(popup.rows.length,2);

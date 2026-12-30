@@ -21,10 +21,14 @@ function item(n, chatId = A, overrides = {}) {
 
 function fixture(config = { mode: 'all' }) {
   let now = START;
-  const emitted = [], searches = [], checks = [], lookups = [], chats = new Map();
+  const emitted = [], searches = [], atMeSearches = [], checks = [], lookups = [], chats = new Map();
+  let atMeHandler = async () => ({ items: [] });
   const api = {
     notificationUser: async () => 'ou_self',
-    notificationSearch: async params => { searches.push(params); return { items: [] }; },
+    notificationSearch: async params => {
+      if (params?.isAtMe) { atMeSearches.push(params); return atMeHandler(params); }
+      searches.push(params); return { items: [] };
+    },
     unmuted: async (ids, strict) => { checks.push({ ids, strict }); return new Set(ids); },
     notificationChats: async () => ({ chats: [{ chatId: A, name: '星灯' }] }),
     notificationNames: async ids => { lookups.push(ids); return { items: [] }; },
@@ -35,6 +39,7 @@ function fixture(config = { mode: 'all' }) {
   const at = elapsed => { now = START + elapsed; };
   const pages = (...responses) => {
     api.notificationSearch = async params => {
+      if (params?.isAtMe) { atMeSearches.push(params); return atMeHandler(params); }
       searches.push(params);
       const response = responses.shift();
       if (response instanceof Error) throw response;
@@ -44,7 +49,8 @@ function fixture(config = { mode: 'all' }) {
       return response;
     };
   };
-  return { api, alerts, emitted, searches, checks, lookups, at, pages };
+  const onAtMe = fn => { atMeHandler = fn; };
+  return { api, alerts, emitted, searches, atMeSearches, checks, lookups, at, pages, onAtMe };
 }
 
 function deferred() {
@@ -53,24 +59,28 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-test('folded replies are silent, including repeats, while visible messages keep the correct counts', async () => {
+test('thread and topic replies stay silent unless they @mention the user, while root/main messages keep accurate counts', async () => {
   for (const config of [{ mode: 'all' }, { mode: 'selected', selected: [A, B, C] }]) {
-    const { api, alerts, emitted, pages, at } = fixture(config);
+    const { api, alerts, emitted, atMeSearches, pages, onAtMe, at } = fixture(config);
     const threads = [item(1,B), item(2,B), item(3,B)];
     const next = [...threads, item(16,A), item(17,B), item(18,C), item(19,C), item(20,B)];
     pages({items: threads}, {items: next}, {items: next});
-    const lookups = [], metadata = [];
+    const metadata = [];
     api.notificationGroupMeta = async ids => {
       metadata.push(ids);
       return ids.map(id => ({id, chatId: ['om_18','om_19'].includes(id) ? C : B, reply:id!=='om_17'}));
     };
-    api.notificationTopicChat = async id => { lookups.push(id); return id===C; };
+    // Even if C is a topic group, unmentioned replies stay silent; only @me replies (om_18, om_19) surface.
+    api.notificationTopicChat = async () => { throw Error('should not query topic mode'); };
+    onAtMe(async ({ chatIds }) => ({
+      items: chatIds.includes(C) ? [item(18, C), item(19, C)] : [],
+    }));
     at(15000); await alerts.poll();
     assert.deepEqual(emitted, []);
     at(30000); await alerts.poll();
     at(45000); await alerts.poll();
     assert.deepEqual(emitted.map(rows=>rows.map(r=>[r.chatId,r.count])), [[[C,2],[B,1],[A,1]]]);
-    assert.deepEqual(lookups,[B,C,B]);
+    assert.deepEqual(atMeSearches.map(s=>s.chatIds), [[B],[C,B]]);
     assert.deepEqual(metadata,[['om_1','om_2','om_3'],['om_17','om_18','om_19','om_20']]);
   }
 });
@@ -109,8 +119,8 @@ test('a partial group lookup retries missing messages without replaying deleted 
   assert.equal(alerts.state().error,'');
 });
 
-test('an unavailable thread check never fabricates an alert or blocks direct chats, and retries only unresolved hits', async () => {
-  const { api, alerts, emitted, pages, at } = fixture();
+test('an unavailable thread or @me check never fabricates an alert or blocks direct chats, and retries only unresolved hits', async () => {
+  const { api, alerts, emitted, pages, onAtMe, at } = fixture();
   const page={items:[item(1,A),item(2,B),item(3,B)]};
   pages(page,page,page);
   const requests=[];
@@ -119,25 +129,25 @@ test('an unavailable thread check never fabricates an alert or blocks direct cha
     if(requests.length===1)throw Error(secret);
     return ids.map(id=>({id,chatId:B,reply:id==='om_3'}));
   };
-  api.notificationTopicChat=async()=>{throw Error(secret);};
+  onAtMe(async()=>{throw Error(secret);});
   at(15000);await alerts.poll();
   assert.ok(alerts.state().error && !alerts.state().error.includes(secret));
   at(30000);await alerts.poll();
-  api.notificationTopicChat=async()=>false;
+  onAtMe(async()=>({items:[]}));
   at(45000);await alerts.poll();
   assert.deepEqual(emitted.map(rows=>rows.map(r=>[r.chatId,r.count])),[[[A,1]],[[B,1]]]);
   assert.deepEqual(requests,[['om_2','om_3'],['om_2','om_3'],['om_3']]);
   assert.equal(alerts.state().error,'');
 });
 
-test('disabling alerts while a topic lookup is pending drops its result', async () => {
-  const { api, alerts, emitted, pages, at } = fixture();
+test('disabling alerts while an @me thread lookup is pending drops its result', async () => {
+  const { api, alerts, emitted, pages, onAtMe, at } = fixture();
   const pending=deferred(),entered=deferred();
   api.notificationGroupMeta=async()=>[{id:'om_1',chatId:B,reply:true}];
-  api.notificationTopicChat=async()=>{entered.resolve();return pending.promise;};
+  onAtMe(async()=>{entered.resolve();return pending.promise;});
   at(15000);pages({items:[item(1,B)]});
   const run=alerts.poll();await entered.promise;
-  alerts.configure({mode:'off'});pending.resolve(true);await run;
+  alerts.configure({mode:'off'});pending.resolve({items:[item(1,B)]});await run;
   assert.deepEqual(emitted,[]);
   assert.equal(alerts.state().synced,0);
 });
